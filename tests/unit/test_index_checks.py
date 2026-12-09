@@ -102,7 +102,7 @@ def test_a_question_that_finds_another_doc_fails() -> None:
     wrong = SmokeQuestion("US", "contraseña olvidada", "us-cheques")
     report = run(indexed(), smoke=SmokeSet(SMOKE.questions + (wrong,), ()))
     assert report.failures == (
-        "US 'contraseña olvidada': expected us-cheques in the top 1, found all-acceso",
+        "US 'contraseña olvidada': expected us-cheques in the top 1 of each search, found all-acceso",
     )
     assert report.lowest_covered is not None  # the questions that passed still calibrate
 
