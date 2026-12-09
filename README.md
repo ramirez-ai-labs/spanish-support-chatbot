@@ -1,5 +1,13 @@
 # spanish-support-chatbot
 
+[![ci](https://github.com/ramirez-ai-labs/spanish-support-chatbot/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ramirez-ai-labs/spanish-support-chatbot/actions/workflows/ci.yml)
+[![codeql](https://github.com/ramirez-ai-labs/spanish-support-chatbot/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/ramirez-ai-labs/spanish-support-chatbot/actions/workflows/codeql.yml)
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
+
+**Spanish-language bank support across 4 markets, live on free tiers: 20 of 20 smoke questions
+retrieve their own market's policy doc in the top 4, and every market's national IDs are redacted
+before the model sees a message.**
+
 A Spanish-language support assistant for a fictional bank serving Spanish speakers in the US and
 Latin America. It answers from each market's policy docs with citations, takes confirmed actions
 (card status, block card, open ticket), and hands off to a human when unsure.
@@ -9,9 +17,16 @@ eval gate in CI, tracing, cost tracking, and the same app running natively on GC
 all on free tiers with synthetic data only.
 
 **Status:** M2 shipped: answers come from each market's policy docs (US, MX, SV, ES), with
-sources under each answer. M3 is in progress: personal data is redacted before retrieval and the model, and in answers
-as they stream; tools, step-up and handoff are next. Try it at
-https://spanish-support-chatbot.pages.dev:
+sources under each answer. M3 is in progress. Shipped so far:
+- personal data redacted before retrieval and the model, and in answers as they stream
+- conversations kept in Firestore sessions, one market per conversation
+- an agent loop: signed-in customers can ask about their own cards (`check_card_status`), within
+  5 model calls and 30,000 input tokens an answer; anonymous callers get no tools
+
+Next: step-up, the action tools (`block_card`, `open_ticket`), the audit log and human handoff. The
+action tools don't deploy until MFA is on every account that can approve a deploy (#36).
+
+Try it at https://spanish-support-chatbot.pages.dev:
 - **Behind the page:** the chat page on Cloudflare Pages calls the API on Cloud Run.
 - **Deploys:** both are deployed from CI after an approval.
 - **On every message:**
@@ -28,6 +43,22 @@ and M0 (local bot, CI, guardrails) as
 [`v0.0.1`](https://github.com/ramirez-ai-labs/spanish-support-chatbot/releases/tag/v0.0.1).
 [`v0.1.1`](https://github.com/ramirez-ai-labs/spanish-support-chatbot/releases/tag/v0.1.1) added
 optional sign-in by email link, sent by the API behind the same bot check as chat.
+
+## Results so far
+
+Measured while building M2 and M3; the [build log](docs/build-log.md) has the details and the PRs.
+The full evaluation quality gate is M4 on the [roadmap](docs/roadmap.md).
+
+| What | Result |
+| --- | --- |
+| Retrieval smoke set (real model, every PR) | **20 of 20** questions find their doc in the top 4: 19 first, 1 second (a 0.007 near-tie) |
+| Market isolation | A contract suite proves no chunk ever comes from another market, against real pgvector |
+| Score threshold vs. off-topic questions | Lowest correct match **0.851**, highest off-topic **0.874**: no threshold separates them, so "I don't know" comes from the prompt, not the score |
+| First smoke run | Found a real miss: Spain's "Cajeros" section didn't match the Latin American "cajero automático" |
+| PII redaction | US SSN and ITIN, Mexico's CURP and CLABE, El Salvador's DUI, Spain's NIF and NIE, each checked by its check digit; fails closed on input and on the streamed answer |
+| Model calls per answer | **1** for a question that needs no tool, **2** for a card question, capped at 5 |
+| Corpus | 28 synthetic policy docs, **84 chunks**; a re-index with nothing changed embeds 0 |
+| One query embedding | ~70 ms on one vCPU (multilingual-e5-small, int8 ONNX, no PyTorch) |
 
 ## Run it locally
 
