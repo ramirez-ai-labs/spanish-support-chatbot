@@ -117,7 +117,8 @@ def knowledge_text() -> list[str]:
     """Every smoke question and doc heading: real policy language, with no personal data in it."""
     root = Path(__file__).resolve().parents[2] / "knowledge"
     smoke = yaml.safe_load((root / "smoke.yaml").read_text(encoding="utf-8"))
-    questions = [q["question"] for q in smoke["questions"]] + smoke["out_of_scope"]
+    follow_ups = [t for q in smoke.get("follow_ups", []) for t in (q["previous"], q["question"])]
+    questions = [q["question"] for q in smoke["questions"]] + follow_ups + smoke["out_of_scope"]
     headings = [
         line.lstrip("# ").strip()
         for path in sorted((root / "docs").rglob("*.md"))

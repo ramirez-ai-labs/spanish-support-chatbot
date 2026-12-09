@@ -4,8 +4,9 @@ The indexing workflow fills Neon's `dev` branch, runs these checks on it, and fi
 they all pass; then it checks `main` the same way. They are:
 - the store holds exactly the chunks the docs produce: the run converged, with nothing left over
 - every market has chunks, and no chunk is in a market outside knowledge/markets.yaml
-- each question in knowledge/smoke.yaml finds a chunk of its expected doc among the k chunks the
-  API would give the model (e5's scores bunch, so requiring first place would fail on near-ties)
+- each question in knowledge/smoke.yaml finds a chunk of its expected doc among the chunks the
+  API would give the model (e5's scores bunch, so requiring first place would fail on near-ties).
+  A follow-up is asked after its previous question, searched the way the chat searches it
 
 The out-of-scope questions are asked too, in every market, and their best scores are reported,
 not checked: the gap between those and the covered questions' scores calibrates the "I don't
@@ -22,7 +23,7 @@ import yaml
 from core.indexing import wanted_chunks
 from core.knowledge import ALL, Doc
 from core.ports import ChunkStore, Embedder, KnowledgeStore
-from core.retrieval import DEFAULT_K, Retriever
+from core.retrieval import DEFAULT_K, Retriever, merge, retrieval_queries
 
 
 @dataclass(frozen=True)
@@ -30,6 +31,7 @@ class SmokeQuestion:
     market: str
     question: str
     expect: str  # the doc_id one of whose chunks must be found
+    previous: str | None = None  # for a follow-up: the question asked before it
 
 
 @dataclass(frozen=True)
@@ -81,6 +83,9 @@ def load_smoke_set(path: Path) -> SmokeSet:
     questions = tuple(
         SmokeQuestion(str(q["market"]), str(q["question"]), str(q["expect"]))
         for q in data["questions"]
+    ) + tuple(
+        SmokeQuestion(str(q["market"]), str(q["question"]), str(q["expect"]), str(q["previous"]))
+        for q in data.get("follow_ups", [])
     )
     return SmokeSet(questions, tuple(str(q) for q in data.get("out_of_scope", [])))
 
@@ -137,12 +142,13 @@ def check_index(
     retriever = Retriever(embedder, knowledge, markets, min_score=0.0, k=k)
     results = []
     for q in smoke.questions:
-        hits = retriever.retrieve(q.question, q.market)
+        queries = retrieval_queries(q.question, q.previous)
+        hits = merge([retriever.retrieve(query, q.market) for query in queries])
         score = max((hit.score for hit in hits if hit.doc_id == q.expect), default=0.0)
         results.append(SmokeResult(q, tuple(hit.doc_id for hit in hits), score))
     failures += [
         f"{r.question.market} {r.question.question!r}: expected {r.question.expect} in the top "
-        f"{k}, found {', '.join(r.found) or 'nothing'}"
+        f"{k} of each search, found {', '.join(r.found) or 'nothing'}"
         for r in results
         if not r.passed
     ]

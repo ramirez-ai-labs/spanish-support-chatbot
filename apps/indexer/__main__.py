@@ -13,7 +13,7 @@ import os
 import sys
 from pathlib import Path
 
-from core.index_checks import CheckReport, check_index, load_smoke_set
+from core.index_checks import CheckReport, SmokeQuestion, check_index, load_smoke_set
 from core.indexing import index
 from core.knowledge import load_docs, load_markets
 from core.ports import Embedder
@@ -71,6 +71,13 @@ def main(argv: list[str]) -> int:
     return 0
 
 
+def asked(question: SmokeQuestion) -> str:
+    """A follow-up shows the question before it."""
+    if question.previous is None:
+        return question.question
+    return f"{question.previous} → {question.question}"
+
+
 def render(report: CheckReport) -> str:
     lines = ["**Checks passed.**" if report.passed else "**Checks failed:**"]
     lines += [f"- {failure}" for failure in report.failures]
@@ -79,7 +86,7 @@ def render(report: CheckReport) -> str:
     if report.smoke:
         lines += ["", "| Market | Question | Expected | Rank | Score |", "|---|---|---|---|---|"]
         lines += [
-            f"| {r.question.market} | {r.question.question} | {r.question.expect} | "
+            f"| {r.question.market} | {asked(r.question)} | {r.question.expect} | "
             f"{r.rank or '❌ first: ' + (r.found[0] if r.found else 'nothing')} | {r.score:.3f} |"
             for r in report.smoke
         ]

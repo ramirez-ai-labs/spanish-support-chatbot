@@ -5,7 +5,14 @@ from collections.abc import Sequence
 import pytest
 
 from adapters.shared.hash_embedder import HashEmbedder
-from core.retrieval import RetrievedChunk, Retriever, UnknownMarket
+from core.retrieval import (
+    FOLLOW_UP_CHARS,
+    RetrievedChunk,
+    Retriever,
+    UnknownMarket,
+    merge,
+    retrieval_queries,
+)
 
 
 class RecordingEmbedder(HashEmbedder):
@@ -57,3 +64,39 @@ def test_chunks_below_the_threshold_are_dropped() -> None:
 def test_nothing_above_the_threshold_means_no_sources() -> None:
     retriever = Retriever(HashEmbedder(), RecordingStore((0.6, 0.5)), {"MX"}, min_score=0.8)
     assert retriever.retrieve("¿Cuál es la capital de Francia?", "MX") == []
+
+
+def chunk(doc_id: str, score: float = 0.9) -> RetrievedChunk:
+    return RetrievedChunk(doc_id, "MX", "t", ("h",), doc_id, score)
+
+
+def test_a_first_message_or_a_long_one_is_searched_alone() -> None:
+    long = "x" * (FOLLOW_UP_CHARS + 1)
+    assert retrieval_queries("¿Y cuánto tarda?", None) == ("¿Y cuánto tarda?",)
+    assert retrieval_queries(long, "¿Cómo abro una cuenta?") == (long,)
+
+
+def test_a_short_follow_up_is_searched_with_the_previous_question_first_then_alone() -> None:
+    assert retrieval_queries("abrie cuenta nueva", "como bloqueo mi tarjeta") == (
+        "como bloqueo mi tarjeta\nabrie cuenta nueva",
+        "abrie cuenta nueva",
+    )
+
+
+def test_merge_takes_each_search_in_turn_by_rank_and_keeps_every_chunk_once() -> None:
+    glued = [chunk("bloqueo", 0.90), chunk("seguridad", 0.86), chunk("contacto", 0.85)]
+    alone = [chunk("privacidad", 0.87), chunk("seguridad", 0.86), chunk("abrir-cuenta", 0.85)]
+    merged = merge([glued, alone])
+    assert [c.doc_id for c in merged] == [
+        "bloqueo",
+        "privacidad",
+        "seguridad",
+        "contacto",
+        "abrir-cuenta",
+    ]  # the topic switch's chunk stays, though it scores below the old topic's
+
+
+def test_merge_of_one_search_is_that_search() -> None:
+    hits = [chunk("a"), chunk("b")]
+    assert merge([hits]) == hits
+    assert merge([]) == []

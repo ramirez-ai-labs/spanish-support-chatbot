@@ -41,7 +41,7 @@ from opentelemetry.trace import Status, StatusCode
 from core.identity import ANONYMOUS, Caller
 from core.ports import LLMProvider, ToolProvider, UsageSink
 from core.redaction import Found, Redacted, Redactor, summary, unredacted
-from core.retrieval import RetrievedChunk, Retriever
+from core.retrieval import RetrievedChunk, Retriever, merge, retrieval_queries
 from core.safety import ContentBlocked
 from core.sessions import Session, SessionConflict, SessionRefused, Sessions, Turn
 from core.tools import ToolError, ToolRequest, ToolSpec, ToolStep
@@ -85,11 +85,6 @@ STEP_LIMIT_REPLY = "No pude completar esa consulta. ¿Quieres que te comunique c
 PROMPT_PARTS = ("system", "user")
 PROMPT_PARTS_WITH_CONTEXT = ("system", "context", "user")
 
-# A message this short, after an earlier turn, is read as a follow-up («¿Y cuánto tarda?»): it's
-# retrieved together with the previous question, which names the topic. No model call decides
-# it, and M4's eval set measures whether the cut-off is right.
-FOLLOW_UP_CHARS = 60
-
 # Session loads run here, beside the NER. A load is one short read, so a few threads keep up with
 # the 20 requests an instance serves at once.
 _SESSION_LOADS = ThreadPoolExecutor(max_workers=8, thread_name_prefix="session-load")
@@ -124,14 +119,6 @@ class Prepared:
 
     redacted: Redacted
     session: Session | None = None  # None: no sessions, or the store couldn't be reached
-
-
-def retrieval_query(message: str, history: Sequence[Turn]) -> str:
-    """What retrieval embeds: the message, or for a short follow-up the previous question too.
-    Both are redacted. The model still gets the message alone, after its sources."""
-    if history and len(message) <= FOLLOW_UP_CHARS:
-        return f"{history[-1].question}\n{message}"
-    return message
 
 
 def prompt_parts(history: bool, context: bool) -> tuple[str, ...]:
@@ -315,8 +302,8 @@ class ChatService:
         retrieved: list[RetrievedChunk] | None = None
         prompt = message
         if market is not None and self._retriever is not None:
-            query = retrieval_query(message, history)
-            retrieved = await self._retrieve(query, market, follow_up=query != message)
+            queries = retrieval_queries(message, history[-1].question if history else None)
+            retrieved = await self._retrieve(queries, market)
             prompt = user_message(message, retrieved)
             yield sources_for(retrieved)
         parts = prompt_parts(history=bool(history), context=retrieved is not None)
@@ -511,27 +498,31 @@ class ChatService:
             return [self._scan_result(item) for item in value]
         return value
 
-    async def _retrieve(
-        self, query: str, market: str, follow_up: bool = False
-    ) -> list[RetrievedChunk]:
+    async def _retrieve(self, queries: Sequence[str], market: str) -> list[RetrievedChunk]:
         assert self._retriever is not None
         # record_exception=False: a store error can quote the query.
         with tracer.start_as_current_span(
             "chat.retrieval", record_exception=False, set_status_on_exception=False
         ) as span:
             span.set_attribute("chat.market", market)
-            span.set_attribute("retrieval.follow_up", follow_up)
+            span.set_attribute("retrieval.follow_up", len(queries) > 1)
             span.set_attribute("retrieval.k", self._retriever.k)
             span.set_attribute("retrieval.min_score", self._retriever.min_score)
             try:
                 # Embedding is CPU work and the store call blocks: off the event loop, so other
                 # streams on this instance keep flowing.
-                chunks = await asyncio.to_thread(self._retriever.retrieve, query, market)
+                chunks = merge(
+                    [
+                        await asyncio.to_thread(self._retriever.retrieve, query, market)
+                        for query in queries
+                    ]
+                )
             except Exception as exc:
                 span.set_status(Status(StatusCode.ERROR))
                 span.set_attribute("error.type", type(exc).__name__)
                 raise KnowledgeUnavailable() from exc
             span.set_attribute("retrieval.chunks", len(chunks))
             if chunks:
-                span.set_attribute("retrieval.top_score", round(chunks[0].score, 4))
+                top = max(chunk.score for chunk in chunks)
+                span.set_attribute("retrieval.top_score", round(top, 4))
             return chunks

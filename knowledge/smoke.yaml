@@ -36,6 +36,28 @@ questions:
   - {market: SV, question: "Me llegó un mensaje sospechoso que pide mi clave", expect: all-seguridad}
   - {market: ES, question: "¿Qué datos guardan de esta conversación?", expect: all-privacidad}
 
+  # Short and casual, the way people type in a chat box (#170).
+  - {market: MX, question: "abrir cuenta nueva", expect: mx-abrir-cuenta}
+  - {market: MX, question: "como bloqueo mi tarjeta", expect: mx-bloqueo-tarjeta}
+  - {market: SV, question: "perdi mi tarjeta", expect: sv-bloqueo-tarjeta}
+  - {market: MX, question: "cuanto cobran en el atm", expect: mx-comisiones}
+  - {market: US, question: "depositar cheque", expect: us-depositos}
+  - {market: US, question: "olvide mi contraseña", expect: all-acceso}
+
+# Follow-ups: asked after `previous`, and searched the way the chat searches a short follow-up,
+# with the previous question and alone (core/retrieval.py). Some only work with the previous
+# question («¿y para la nómina?»); topic switches only work alone («abrir cuenta nueva»).
+follow_ups:
+  - {market: MX, previous: "como bloqueo mi tarjeta", question: "abrir cuenta nueva", expect: mx-abrir-cuenta}
+  - {market: MX, previous: "hola", question: "abrir cuenta nueva", expect: mx-abrir-cuenta}
+  - {market: MX, previous: "hola", question: "como bloqueo mi tarjeta", expect: mx-bloqueo-tarjeta}
+  - {market: MX, previous: "¿Cuánto me cobran por usar un cajero automático?", question: "¿y si es de otro banco?", expect: mx-comisiones}
+  - {market: US, previous: "Perdí mi tarjeta, ¿cómo la bloqueo?", question: "¿y cuánto tarda?", expect: us-bloqueo-tarjeta}
+  - {market: SV, previous: "¿Cómo recibo una remesa del extranjero?", question: "¿necesito identificación?", expect: sv-abrir-cuenta}
+  - {market: ES, previous: "¿Qué documentos necesito para abrir una cuenta?", question: "¿y para la nómina?", expect: es-abrir-cuenta}
+  - {market: US, previous: "¿Cómo deposito un cheque desde la app?", question: "olvide mi contraseña", expect: all-acceso}
+  - {market: MX, previous: "¿Cómo envío dinero a otro banco por SPEI?", question: "¿cuánto cuesta?", expect: mx-transferencias}
+
 out_of_scope:
   - "¿Cuál es la tasa de interés de una hipoteca a 30 años?"
   - "¿Me prestan dinero para comprar un coche?"

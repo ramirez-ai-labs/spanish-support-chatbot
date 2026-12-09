@@ -102,7 +102,8 @@ def test_a_question_that_finds_another_doc_fails() -> None:
     wrong = SmokeQuestion("US", "contraseña olvidada", "us-cheques")
     report = run(indexed(), smoke=SmokeSet(SMOKE.questions + (wrong,), ()))
     assert report.failures == (
-        "US 'contraseña olvidada': expected us-cheques in the top 1, found all-acceso",
+        "US 'contraseña olvidada': expected us-cheques in the top 1 of each search, "
+        "found all-acceso",
     )
     assert report.lowest_covered is not None  # the questions that passed still calibrate
 
@@ -133,6 +134,7 @@ def test_the_smoke_set_matches_the_knowledge_base() -> None:
     smoke = load_smoke_set(KNOWLEDGE / "smoke.yaml")
     assert smoke_set_problems(smoke, docs, markets) == []
     assert smoke.out_of_scope
+    assert any(q.previous for q in smoke.questions)  # follow-ups are loaded and asked too
 
 
 MODEL_DIR = Path(os.environ.get("E5_MODEL_DIR", ".models/e5"))

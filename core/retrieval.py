@@ -9,13 +9,19 @@ yet (docs/build-log.md). It's set from config (RETRIEVAL_MIN_SCORE) only to drop
 prompt's rule to answer only from the sources does the rest.
 """
 
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 
 from core.knowledge import ALL
 from core.ports import Embedder, KnowledgeStore
 
 DEFAULT_K = 4
+
+# A message this short, after an earlier turn, may be a follow-up («¿Y cuánto tarda?»), which needs
+# the previous question for its topic, or a new topic («abrir cuenta nueva»), which the previous
+# question would drown out. No model call decides which: both are searched, and the model gets the
+# top k of each (`retrieval_queries`, `merge`). M4's eval set measures the cut-off.
+FOLLOW_UP_CHARS = 60
 
 
 class UnknownMarket(ValueError):
@@ -30,6 +36,30 @@ class RetrievedChunk:
     heading_path: tuple[str, ...]
     content: str
     score: float  # cosine similarity, 1.0 is identical
+
+
+def retrieval_queries(message: str, previous_question: str | None) -> tuple[str, ...]:
+    """What retrieval searches: the message, and for a short follow-up the previous question with
+    it, first. Both are redacted. The model still gets the message alone, after its sources."""
+    if previous_question is not None and len(message) <= FOLLOW_UP_CHARS:
+        return (f"{previous_question}\n{message}", message)
+    return (message,)
+
+
+def merge(results: Sequence[Sequence[RetrievedChunk]]) -> list[RetrievedChunk]:
+    """Each search's chunks, taken in turn by rank (the first search's first), each chunk once.
+
+    Not by score: a topic switch's chunk can score below the old topic's even when it's the one
+    the visitor asked about, so keeping the best k by score or by rank fusion each lost a case
+    that keeping all of them doesn't (ADR 0008, amended 2026-12-09). So up to k chunks per search.
+    """
+    merged: dict[tuple[str, tuple[str, ...], str], RetrievedChunk] = {}
+    for rank in range(max((len(hits) for hits in results), default=0)):
+        for hits in results:
+            if rank < len(hits):
+                hit = hits[rank]
+                merged.setdefault((hit.doc_id, hit.heading_path, hit.content), hit)
+    return list(merged.values())
 
 
 class Retriever:
