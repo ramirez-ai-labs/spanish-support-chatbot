@@ -5,6 +5,7 @@
 - **Amended:** 2026-11-05: action tools are offered to every signed-in caller, so step-up can be reached; expired sessions are refused on read and swept on create, and only a session's exact owner may use it; the placeholder HMAC's key comes from a master key in the secret store
 - **Amended:** 2026-11-09: history goes to the model as separate turns; someone else's session starts a new one instead of being an error; a store that can't be reached costs the history, not the chat
 - **Amended:** 2026-11-10: a session is about one market, and a message for another starts a new one; a short follow-up is retrieved together with the previous question
+- **Amended:** 2026-12-09: a short follow-up is searched twice, with the previous question and alone, and the model gets the top k of each, since a topic switch lost its doc to the previous question
 - **Amended:** 2026-11-24: the port yields one `ToolRequest` (calls plus the opaque turn) last, rather than bare `ToolCall`s, and takes the message's tool steps back
 - **Milestone:** M3 (#51)
 
@@ -222,10 +223,14 @@ Placeholders, repeated questions and pending actions all need them.
 - **One market per conversation.** A session records its market, and a message for another market
   starts a new conversation. Otherwise one country's answers would reach the model beside
   another's sources.
-- **Follow-ups are retrieved with the question before them.** A message of 60 characters or less,
-  after an earlier turn («¿Y cuánto tarda?»), is embedded together with the previous question,
-  which names the topic. The model still gets the message alone. No model call decides it, and
-  M4's eval set measures the cut-off.
+- **Follow-ups are retrieved with the question before them, and alone.** A message of 60
+  characters or less, after an earlier turn, is searched twice: with the previous question, which
+  names the topic of a real follow-up («¿Y cuánto tarda?»), and alone, since a new topic («abrie
+  cuenta nueva» after a card question) lost its doc to the previous question's. The model gets
+  the top k of each, each chunk once, so up to 8 instead of 4, on short follow-ups only. Keeping
+  only the best 4 by score, by turns or by rank fusion each lost one of the smoke set's ten
+  follow-ups. The model still gets the message alone. No model call decides it, and M4's eval
+  set measures the cut-off.
 - **Memory is a convenience, redaction isn't.** If the store can't be reached, the answer goes
   on without history and the turn isn't saved. A failed redaction still refuses the message.
   Only a completed answer is saved: a blocked, failed or abandoned one never becomes a turn.

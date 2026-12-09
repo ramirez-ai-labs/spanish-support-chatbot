@@ -305,7 +305,7 @@ def market_turn(
     return prepared
 
 
-def test_a_short_follow_up_is_retrieved_with_the_question_before_it() -> None:
+def test_a_short_follow_up_is_retrieved_with_the_question_before_it_and_alone() -> None:
     chat, retriever, llm = retrieving_service()
     first = market_turn(chat, "¿Cómo abro una cuenta de ahorros?", "MX")
     market_turn(chat, "¿Y cuánto tarda?", "MX", session_id(first))
@@ -313,6 +313,7 @@ def test_a_short_follow_up_is_retrieved_with_the_question_before_it() -> None:
     assert retriever.queries == [
         "¿Cómo abro una cuenta de ahorros?",
         "¿Cómo abro una cuenta de ahorros?\n¿Y cuánto tarda?",
+        "¿Y cuánto tarda?",  # in case it's a new topic, which the previous question would drown
     ]
     assert llm.calls[-1][0].endswith(
         "Pregunta del cliente: ¿Y cuánto tarda?"

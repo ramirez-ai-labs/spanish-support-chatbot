@@ -133,6 +133,7 @@ def test_the_smoke_set_matches_the_knowledge_base() -> None:
     smoke = load_smoke_set(KNOWLEDGE / "smoke.yaml")
     assert smoke_set_problems(smoke, docs, markets) == []
     assert smoke.out_of_scope
+    assert any(q.previous for q in smoke.questions)  # follow-ups are loaded and asked too
 
 
 MODEL_DIR = Path(os.environ.get("E5_MODEL_DIR", ".models/e5"))
