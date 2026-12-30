@@ -1,14 +1,19 @@
 """Gemini adapter for the LLMProvider port (google-genai SDK, free-tier AI Studio key)."""
 
+import asyncio
+import logging
 from collections.abc import AsyncIterator, Sequence
 
 from google import genai
-from google.genai import types
+from google.genai import errors, types
+from opentelemetry import trace
 
 from core.safety import ContentBlocked
 from core.sessions import Turn
 from core.tools import ToolCall, ToolRequest, ToolSpec, ToolStep
 from core.usage import TokenUsage
+
+logger = logging.getLogger(__name__)
 
 # Strictest threshold on every category: block anything rated LOW or above. Gemini has no separate
 # violence category: threats fall under harassment, and how-to-harm under dangerous content.
@@ -35,6 +40,12 @@ DEFAULT_MODEL = "gemini-3.5-flash-lite"
 # holds the request until Cloud Run's 300 s timeout, and one instance serves 20 requests at most.
 # A timeout ends the answer with the usual model_unavailable error.
 TIMEOUT_MS = 30_000
+
+# A busy free tier answers 503 (overloaded) or 429 (rate limited), and the same request usually
+# works a moment later. One retry, and only before anything reached the caller, so a visitor never
+# sees text twice. A timeout isn't retried: it has already waited TIMEOUT_MS.
+RETRY_CODES = frozenset({429, 503})
+RETRY_DELAY_S = 1.0
 
 
 class GeminiLLM:
@@ -65,8 +76,30 @@ class GeminiLLM:
             # The core runs tools, after its own checks (ADR 0008); the SDK must never run one.
             automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
         )
+        sent = contents(user_message, history, steps)
+        for attempt in (1, 2):
+            started = False
+            try:
+                async for item in self._stream_once(config, sent, usage):
+                    started = True
+                    yield item
+                return
+            except errors.APIError as exc:
+                if started or attempt == 2 or exc.code not in RETRY_CODES:
+                    raise
+                # The code only: a provider's message can quote the request.
+                logger.warning("llm_retry code=%s", exc.code)
+                trace.get_current_span().set_attribute("llm.retry_code", exc.code)
+                await asyncio.sleep(RETRY_DELAY_S)
+
+    async def _stream_once(
+        self,
+        config: types.GenerateContentConfig,
+        sent: list[types.Content],
+        usage: TokenUsage | None,
+    ) -> AsyncIterator[str | ToolRequest]:
         chunks = await self._client.aio.models.generate_content_stream(
-            model=self.model, contents=contents(user_message, history, steps), config=config
+            model=self.model, contents=sent, config=config
         )
         # The model's whole turn, part by part as streamed: its function calls carry thought
         # signatures, which Gemini needs back unchanged on the next call.
