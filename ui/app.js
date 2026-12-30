@@ -35,6 +35,7 @@ const sendButton = document.getElementById("send");
 const statusLine = document.getElementById("status");
 const log = document.getElementById("log");
 const marketSelect = document.getElementById("market");
+const welcome = document.getElementById("welcome");
 
 const ERRORS = {
   turnstile_required: "Completa la verificación antes de enviar.",
@@ -415,7 +416,7 @@ function addHandoff(el) {
   note.className = "note";
   note.setAttribute("role", "status");
   if (!loadSession()) {
-    note.textContent = "Para que una persona te atienda, inicia sesión arriba y vuelve a pedirlo.";
+    note.textContent = "Para que una persona te atienda, inicia sesión en «Tu cuenta» y vuelve a pedirlo.";
     box.append(note);
     el.append(box);
     return;
@@ -469,6 +470,7 @@ function newTraceparent() {
 
 // A message's text lives in its own element, so the sources and the trace ID can follow it.
 function addMessage(kind, text) {
+  if (welcome) welcome.hidden = true; // the conversation has started
   const el = document.createElement("div");
   el.className = `msg ${kind}`;
   const body = document.createElement("div");
@@ -618,6 +620,14 @@ form.addEventListener("submit", (e) => {
   input.value = "";
   send(message);
 });
+
+// A frequent question asks itself: the same path as typing it.
+for (const button of document.querySelectorAll(".suggestion")) {
+  button.addEventListener("click", () => {
+    input.value = button.textContent;
+    form.requestSubmit();
+  });
+}
 
 input.addEventListener("focus", prefetchToken);
 input.addEventListener("input", prefetchToken);
