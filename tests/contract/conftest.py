@@ -38,6 +38,6 @@ def database() -> Iterator[str]:
         capture_output=True,
     )
     with psycopg.connect(ADMIN_URL, autocommit=True) as conn:
-        for role in ("indexer", "app_gcp"):
+        for role in ("indexer", "app_gcp", "audit_writer"):
             conn.execute(f"alter role {role} with login")  # fixed names, not input
     yield ADMIN_URL

@@ -21,7 +21,7 @@ set +a
 role="${1:?usage: neon-role-password.sh <role> [dev], e.g. usage_writer}"
 branch="${2:-main}"
 case "$role:$branch" in
-  usage_writer:main | app_gcp:main) secret="neon-api-urls"; key="$role" ;;
+  usage_writer:main | app_gcp:main | audit_writer:main) secret="neon-api-urls"; key="$role" ;;
   indexer:main | indexer:dev) secret="neon-indexer-urls"; key="$branch" ;;
   *) echo "Unknown role and branch: $role on $branch." >&2; exit 2 ;;
 esac
