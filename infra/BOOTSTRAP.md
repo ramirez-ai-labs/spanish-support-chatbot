@@ -601,3 +601,4 @@ To rotate, add a new version the same way and disable the old one
 | Database schema | `migrations/` |
 | Test users | Seed script |
 | Gemini API key value | Pasted once into each cloud's secret store (Secret Manager, Container Apps secrets, SSM) |
+| Private vulnerability reporting (for `SECURITY.md`) | Turned on once: `gh api -X PUT repos/<owner>/<repo>/private-vulnerability-reporting`. The GitHub provider (6.13) has no setting for it; move it into `github.tf` when one exists |

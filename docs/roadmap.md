@@ -212,8 +212,8 @@ Done when: a worse prompt, model or index fails CI, eval cost is tracked separat
 - [ ] Per-market test sets, about 50 questions each with expected sources, covering regional vocabulary (e.g., celular vs. móvil, cuenta de cheques vs. cuenta corriente)
 - [ ] Retrieval metrics from rag-evaluation-lab (pinned git tag): Recall@k, MRR
 - [ ] Answer quality via LLM-as-judge from chatbot-evaluation-system (pinned git tag), with a judge model different from the candidates
-- [ ] Threat model (`docs/threat-model.md`): STRIDE for each trust boundary in the design doc (§3.2) and the OWASP Top 10 for LLM applications, each threat linked to its control and its test
-- [ ] `SECURITY.md`: how to report a vulnerability, what's in scope, and that the data is synthetic
+- [x] Threat model (`docs/threat-model.md`): STRIDE for each trust boundary in the design doc (§3.2) and the OWASP Top 10 for LLM applications, each threat linked to its control and its test. Live: six boundaries, 53 tests cited, seven open risks, each with its milestone
+- [x] `SECURITY.md`: how to report a vulnerability, what's in scope, and that the data is synthetic. GitHub's private vulnerability reporting is on (BOOTSTRAP.md)
 - [ ] Security tests: cross-user access, prompt injection against tools (through a retrieved policy chunk and through a tool result, neither of which may run or confirm an action), and PII leaks including tricky cases (SSN with spaces or no dashes, numbers and email addresses written out in words, every market's ID format)
 - [ ] Eval calls tagged `purpose=eval` in `llm_usage`
 - [ ] CI gate: block merge if scores drop below the last baseline; make it a required check

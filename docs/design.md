@@ -635,6 +635,9 @@ calculator.
 
 ## 10. Risks and open questions
 
+The [threat model](threat-model.md) maps every threat to its control and test; these are the
+risks that shape the design.
+
 - **Public endpoint.** Anyone with the URL could use up the free Gemini quota; it can't cost
   money, because the key's project has no billing. Every chat message and sign-in link now needs
   a fresh Turnstile token ([#22](https://github.com/ramirez-ai-labs/spanish-support-chatbot/issues/22));
