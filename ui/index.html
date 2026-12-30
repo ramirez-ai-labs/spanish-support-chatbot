@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Asistente de soporte</title>
+    <title>Centro de ayuda · Banco ficticio</title>
     <meta name="description" content="Asistente de soporte en español de un banco ficticio (demo con datos sintéticos)." />
     <link rel="stylesheet" href="styles.css" />
     <script src="config.js"></script>
@@ -11,45 +11,81 @@
     <script src="app.js" defer></script>
   </head>
   <body>
-    <main>
-      <header>
-        <h1>Asistente de soporte</h1>
-        <p class="note">Banco ficticio · demo con datos sintéticos. No escribas datos reales.</p>
-      </header>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand" href="./" aria-label="Centro de ayuda, inicio">
+          <svg class="mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+            <rect x="1" y="1" width="30" height="30" rx="5" />
+            <path d="M8 22h16M10 20v-7M16 20v-7M22 20v-7M7 12l9-5 9 5z" />
+          </svg>
+          <span class="brand-name">Banco ficticio</span>
+          <span class="brand-section">Centro de ayuda</span>
+        </a>
+        <p class="demo-tag">Demo con datos sintéticos</p>
+      </div>
+    </header>
 
-      <section id="account" aria-label="Cuenta" hidden>
-        <form id="sign-in" autocomplete="on">
-          <label for="email">Inicia sesión con un enlace por correo (opcional)</label>
-          <div class="row">
-            <input id="email" type="email" required placeholder="tu@correo.com" autocomplete="email" />
-            <button type="submit" id="send-link">Enviar enlace</button>
-          </div>
-        </form>
-        <p id="signed-in" hidden>
-          Sesión iniciada como <strong id="who"></strong> ·
-          <button type="button" id="sign-out" class="link">Cerrar sesión</button>
-        </p>
-        <p id="account-status" class="note" role="status"></p>
-      </section>
-
-      <section id="log" aria-live="polite" aria-label="Conversación"></section>
-
-      <form id="chat" autocomplete="off">
-        <div class="market">
-          <label for="market">¿Desde qué país nos escribes?</label>
+    <div class="layout">
+      <aside class="rail" aria-label="Tu consulta">
+        <section class="panel">
+          <h2><label for="market">Tu país</label></h2>
+          <p class="note">Cada país tiene sus propias políticas.</p>
           <select id="market" name="market" required disabled>
             <option value="" selected disabled>Cargando países…</option>
           </select>
-        </div>
-        <label for="message" class="visually-hidden">Tu pregunta</label>
-        <textarea id="message" name="message" rows="2" maxlength="2000" required
-          placeholder="Escribe tu pregunta, por ejemplo: ¿Cómo bloqueo mi tarjeta?"></textarea>
-        <div class="row">
-          <div id="turnstile"></div>
-          <button type="submit" id="send">Enviar</button>
-        </div>
-        <p id="status" class="note" role="status"></p>
-      </form>
-    </main>
+        </section>
+
+        <section id="account" class="panel" aria-label="Cuenta" hidden>
+          <h2>Tu cuenta</h2>
+          <form id="sign-in" autocomplete="on">
+            <label for="email" class="note">Inicia sesión con un enlace por correo para consultar tus tarjetas.</label>
+            <input id="email" type="email" required placeholder="tu@correo.com" autocomplete="email" />
+            <button type="submit" id="send-link">Enviar enlace</button>
+          </form>
+          <p id="signed-in" hidden>
+            <span class="note">Sesión iniciada</span>
+            <strong id="who"></strong>
+            <button type="button" id="sign-out" class="link">Cerrar sesión</button>
+          </p>
+          <p id="account-status" class="note" role="status"></p>
+        </section>
+
+        <section class="panel panel-plain">
+          <h2>Qué puedo hacer</h2>
+          <ul class="capabilities">
+            <li><strong>Responder sobre políticas</strong> de tu país, con la fuente de cada respuesta.</li>
+            <li><strong>Consultar tus tarjetas</strong> si iniciaste sesión.</li>
+            <li><strong>Comunicarte con una persona</strong> cuando no pueda resolverlo.</li>
+          </ul>
+          <p class="note warning">No escribas datos reales: números de tarjeta, documentos ni contraseñas.</p>
+        </section>
+      </aside>
+
+      <main class="conversation">
+        <section id="welcome" class="welcome">
+          <h1>¿En qué te podemos ayudar?</h1>
+          <p class="lede">Pregunta en tus propias palabras. Respondo con las políticas de tu país y te muestro de dónde sale cada respuesta.</p>
+          <ul class="suggestions" aria-label="Preguntas frecuentes">
+            <li><button type="button" class="suggestion">¿Cómo bloqueo mi tarjeta?</button></li>
+            <li><button type="button" class="suggestion">¿Qué documentos necesito para abrir una cuenta?</button></li>
+            <li><button type="button" class="suggestion">¿Cuánto cuesta retirar en un cajero de otro banco?</button></li>
+            <li><button type="button" class="suggestion">¿Qué hago si no reconozco un cargo?</button></li>
+          </ul>
+        </section>
+
+        <section id="log" aria-live="polite" aria-label="Conversación"></section>
+
+        <form id="chat" class="composer" autocomplete="off">
+          <label for="message" class="visually-hidden">Tu pregunta</label>
+          <textarea id="message" name="message" rows="2" maxlength="2000" required
+            placeholder="Escribe tu pregunta"></textarea>
+          <div class="composer-bar">
+            <p id="status" class="note" role="status"></p>
+            <div id="turnstile"></div>
+            <button type="submit" id="send">Enviar</button>
+          </div>
+        </form>
+      </main>
+    </div>
   </body>
 </html>
