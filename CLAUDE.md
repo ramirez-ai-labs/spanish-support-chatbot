@@ -16,10 +16,11 @@ observability, cost, and scale tradeoffs — so design decisions and their *why*
 
 ## Current status
 
-M2 shipped as `v0.2.0` (M1 as `v0.1.0`, M0 as `v0.0.1`; `v0.1.1` added email-link sign-in and
-GitHub settings as code). M3 (guardrails, agent, access) is in progress: Presidio (#51) and
-redaction of the message and the streamed answer are live. The agent, tools, step-up, handoff and
-audit log are next; MFA (#36) comes last, but before the action tools deploy. Live today:
+M3 shipped as `v0.3.0` (M2 as `v0.2.0`, M1 as `v0.1.0`, M0 as `v0.0.1`; `v0.1.1` added
+email-link sign-in and GitHub settings as code). M4 (eval gate) is next, and it starts with MFA
+(#36): the action tools (`block_card`, `open_ticket`) are built and tested, with step-up and the
+audit log, but stay off (`action_tools = false`) until MFA is on every account that can approve a
+deploy. Live today:
 
 - the chat page on Cloudflare Pages (a fresh Turnstile token per send, browser-started traces)
   calling the API on Cloud Run
@@ -30,6 +31,9 @@ audit log are next; MFA (#36) comes last, but before the action tools deploy. Li
   as sources, Gemini's content filters, one trace in Cloud Trace, and one usage row in Neon with
   its shadow cost; Presidio redacts the message before retrieval and the model, and the answer is
   scanned as it streams
+- conversations in Firestore sessions (one market each, the last 6 turns sent as turns), the
+  agent loop with `check_card_status` for signed-in callers (at most 5 model calls an answer), and
+  human handoff to a staff queue, decided without a model call
 - the `index` workflow: chunks `knowledge/`, embeds changed chunks, fills the Neon `dev` branch,
   checks it, then `main` (as the `indexer` role)
 - the stacks: `bootstrap` (applied locally; also GitHub settings and custom IAM roles), `gcp` and

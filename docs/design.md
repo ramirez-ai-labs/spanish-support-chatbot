@@ -1,6 +1,6 @@
 # Design: Spanish support chatbot
 
-Nov 3, 2026 · @Victor Ramirez · Status: living document, updated for M2 (`v0.2.0`)
+Nov 3, 2026 · @Victor Ramirez · Status: living document, updated for M3 (`v0.3.0`)
 
 This doc explains how the system works and why it is shaped this way. Scope and schedule live in
 the [roadmap](roadmap.md); individual decisions live in the [ADRs](adr/README.md). Each section
@@ -84,11 +84,11 @@ The per-cloud mapping of every layer is in the [roadmap](roadmap.md#architecture
 
 ### 3.1 Live system today
 
-Only what is deployed and running, as of `v0.2.0` plus M3's slices: redaction of the message and
+Only what is deployed and running, as of `v0.3.0`: redaction of the message and
 of the answer, conversation sessions in Firestore, the agent loop with the read-only
 `check_card_status` tool for signed-in callers, and human handoff to a staff queue in Firestore.
 The action tools (`block_card`, `open_ticket`) are built and tested, with step-up and the audit
-log; they're turned on once MFA is on every account that can approve a deploy (#36).
+log; they're turned on in M4, once MFA is on every account that can approve a deploy (#36).
 
 ```mermaid
 flowchart LR
@@ -309,7 +309,7 @@ down by stage.
 | 5 | Retrieval | multilingual-e5-small, in the container, embeds the question (`query:` prefix), and for a short follow-up also the previous question with it; Neon returns the top 4 chunks for each, **always filtered by market**, with HNSW iterative scans so the filter can't leave too few ([ADR 0007](adr/0007-rag-design.md)) | M2 (live) |
 | 6 | Model | One streamed Gemini call; stable system prompt prefix for caching; thinking at minimal | M0 (live) |
 | 7 | Tools | Only if the model asks, and only tools offered to this caller's tier: anonymous callers get none. The core runs them (the SDK's automatic function calling is off), through the `ToolProvider`, which checks the tier again and never confirms an action. `check_card_status` reads `bank.cards` by the verified `sub` only, as the read-only `app_gcp` role, and returns the last 4 digits, kind, status and expiry. Results go back as function responses, scanned like the answer; a call that doesn't run gets an error code (`unknown_tool`, `card_not_found`, `tool_unavailable`). One `chat.tool` span per call, with its name and outcome, never its arguments ([ADR 0008](adr/0008-guardrails-tools-access.md)) | M3 (live, read-only) |
-| 8 | Output check | The model's output is scanned for PII as well | M3 |
+| 8 | Output check | The model's output is scanned for PII as it streams (step 3) | M3 (live) |
 | 9 | Usage | Tokens, model, `purpose`, `prompt_parts` and latency written async to `llm_usage` | M1 |
 
 A question that needs no tool costs **one model call**, with no router model in front of it,
