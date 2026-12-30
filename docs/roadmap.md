@@ -198,7 +198,7 @@ Done when: the bot redacts PII, takes one confirmed action only for a step-up-ve
 - [x] Audit log of every action: who, what, when, decision. `audit_log` in Neon, written by the insert-only `audit_writer`: one row per state change (proposed, confirmed, declined, expired, denied, executed, failed), with masked targets and a hash of the arguments; the `confirmed` row is written before the action runs, or it doesn't run
 - [x] Human-handoff rule: low retrieval score, repeated question or frustration, plus asking for a person and the token caps. No model call decides it; a signed-in customer's button puts the redacted transcript in a Firestore staff queue
 - [x] Firestore sessions keyed to `sub`, with random IDs and a 30-day TTL. The database comes first, in Terraform. Firestore's TTL policies have no free usage, so an expired session is refused on read, and saving a new session deletes up to 5 expired ones ([ADR 0008](adr/0008-guardrails-tools-access.md)). Live: the port and its contract suite, the memory and Firestore adapters (#145), and the API and page, with history sent as separate turns
-- [ ] Last: MFA on GitHub and Google (the `prod` approval is only as safe as the GitHub login), then Neon and Cloudflare (#36). Moved from M2, and from the start of M3 to its end, since redaction, sessions and the read-only tool add no new power to the owner's login. It still gates the action tools: `block_card` and `open_ticket` don't deploy until it's done. Azure and AWS get MFA in M7 and M8
+- MFA on GitHub and Google, then Neon and Cloudflare: moved to M4 (#36). The action tools are built and tested but stay off (`action_tools = false`) until it's done, so M3's live demo is redaction, handoff and the read-only card tool; the step-up block-card demo comes with M4
 
 ### M4 · Evaluation quality gate (Dec 14–20)
 
@@ -206,6 +206,7 @@ Done when: a worse prompt, model or index fails CI, and eval cost is tracked sep
 
 **Demo:** a bad prompt change is blocked by CI; the bakeoff table shows why the model was chosen.
 
+- [ ] First: MFA on GitHub and Google (the `prod` approval is only as safe as the GitHub login), then Neon and Cloudflare (#36). Moved from M2, then M3. It gates the action tools: `action_tools = true` (`block_card`, `open_ticket`) only after it's done. Azure and AWS get MFA in M7 and M8
 - [ ] Spanish safety eval set (abuse, racism, sexual, violence, jailbreaks, regional slang, benign look-alikes) in the gate, and an ADR on adding an input classifier (#65)
 - [ ] Per-market test sets, about 50 questions each with expected sources, covering regional vocabulary (e.g., celular vs. móvil, cuenta de cheques vs. cuenta corriente)
 - [ ] Retrieval metrics from rag-evaluation-lab (pinned git tag): Recall@k, MRR
