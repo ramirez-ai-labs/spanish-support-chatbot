@@ -60,15 +60,19 @@ def names(tools: ToolProvider, caller: Caller) -> set[str]:
     return {spec.name for spec in tools.list_tools(caller)}
 
 
-def test_each_tier_sees_only_its_tools(tools: ToolProvider) -> None:
+def test_signed_in_callers_are_offered_every_tool_and_anonymous_ones_none(
+    tools: ToolProvider,
+) -> None:
+    # Actions too without step-up, so the model can propose one and the customer can step up to
+    # confirm it (ADR 0008); running one is what's refused below.
     assert names(tools, ANONYMOUS) == set()
-    assert names(tools, SIGNED_IN) == {"card_status"}
+    assert names(tools, SIGNED_IN) == {"card_status", "block_card"}
     assert names(tools, STEP_UP) == {"card_status", "block_card"}
 
 
 def test_listed_tools_carry_what_the_model_needs(tools: ToolProvider) -> None:
-    (spec,) = tools.list_tools(SIGNED_IN)
-    assert spec.description and spec.parameters["type"] == "object"
+    for spec in tools.list_tools(SIGNED_IN):
+        assert spec.description and spec.parameters["type"] == "object"
 
 
 def test_anonymous_callers_cannot_call_any_tool(tools: ToolProvider) -> None:

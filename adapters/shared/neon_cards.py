@@ -1,15 +1,10 @@
-"""CardStore over Neon's `bank.cards` (migration 0005), as the read-only `app_gcp` role.
+"""CardStore over Neon's `bank.cards` (migrations 0005 and 0006), as the `app_gcp` role.
 
-The query is by owner only, so a customer's own `sub` is the only way to any card. One connection
-is reused, and reopened once if Neon closed it while its compute was idle.
+Reads are by owner only, so a customer's own `sub` is the only way to any card. The role can't
+write the table: blocking goes through `bank.block_card`, which changes only the named owner's card.
 """
 
-import contextlib
-import threading
-from typing import Any
-
-import psycopg
-
+from adapters.shared.neon_connection import NeonConnection
 from core.cards import Card
 
 QUERY = """
@@ -19,32 +14,17 @@ where owner_sub = %s
 order by kind, last4
 """
 
+BLOCK = "select bank.block_card(%s, %s)"
+
 
 class NeonCardStore:
     def __init__(self, url: str, connect_timeout: int = 15) -> None:
-        self._url = url
-        self._connect_timeout = connect_timeout
-        self._conn: psycopg.Connection[tuple[Any, ...]] | None = None
-        self._lock = threading.Lock()  # tools run in worker threads; one connection
+        self._db = NeonConnection(url, connect_timeout)
 
     def cards_of(self, sub: str) -> list[Card]:
-        with self._lock:
-            try:
-                rows = self._query(sub)
-            except psycopg.OperationalError:
-                self._close()  # most likely closed by Neon while idle: reconnect once
-                rows = self._query(sub)
+        rows = self._db.execute(QUERY, (sub,))
         return [Card(str(r[0]), str(r[1]), str(r[2]), r[3], str(r[4])) for r in rows]
 
-    def _query(self, sub: str) -> list[tuple[Any, ...]]:
-        if self._conn is None or self._conn.closed:
-            self._conn = psycopg.connect(
-                self._url, connect_timeout=self._connect_timeout, autocommit=True
-            )
-        return self._conn.execute(QUERY, (sub,)).fetchall()
-
-    def _close(self) -> None:
-        conn, self._conn = self._conn, None
-        if conn is not None:
-            with contextlib.suppress(psycopg.Error):  # already broken
-                conn.close()
+    def block(self, sub: str, last4: str) -> str:
+        ((outcome,),) = self._db.execute(BLOCK, (sub, last4))
+        return str(outcome)

@@ -68,4 +68,5 @@ class JwtIdentityProvider:
             raise InvalidToken("missing_claim")
         if not isinstance(auth_time, int) or auth_time > time.time() + self._leeway:
             raise InvalidToken("invalid_auth_time")
-        return VerifiedToken(sub=sub, auth_time=auth_time)
+        # Only a literal true counts: a custom claim is set by script (infra/scripts/set-staff.sh).
+        return VerifiedToken(sub=sub, auth_time=auth_time, staff=claims.get("staff") is True)

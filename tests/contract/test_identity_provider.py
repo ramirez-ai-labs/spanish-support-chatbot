@@ -122,3 +122,10 @@ def test_unreachable_keys_are_unavailable_not_an_invalid_token(
     adapter = build(keys=UnreachableKeys())
     with pytest.raises(IdentityUnavailable):
         adapter.provider.verify(adapter.token())
+
+
+def test_the_staff_claim_is_read_only_when_it_is_literally_true(adapter: Adapter) -> None:
+    assert adapter.provider.verify(adapter.token(staff=True)).staff is True
+    assert adapter.provider.verify(adapter.token()).staff is False
+    for spoof in ("true", 1, [True], {"staff": True}):
+        assert adapter.provider.verify(adapter.token(staff=spoof)).staff is False

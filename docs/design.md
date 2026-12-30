@@ -84,9 +84,11 @@ The per-cloud mapping of every layer is in the [roadmap](roadmap.md#architecture
 
 ### 3.1 Live system today
 
-Only what is deployed and running, as of `v0.2.0` plus M3's first slices: redaction of the
-message and of the answer, conversation sessions in Firestore, and the agent loop with the
-read-only `check_card_status` tool for signed-in callers are live; action tools are not built yet.
+Only what is deployed and running, as of `v0.2.0` plus M3's slices: redaction of the message and
+of the answer, conversation sessions in Firestore, the agent loop with the read-only
+`check_card_status` tool for signed-in callers, and human handoff to a staff queue in Firestore.
+The action tools (`block_card`, `open_ticket`) are built and tested, with step-up and the audit
+log; they're turned on once MFA is on every account that can approve a deploy (#36).
 
 ```mermaid
 flowchart LR
@@ -98,11 +100,11 @@ flowchart LR
     end
 
     subgraph gcp["Google Cloud project"]
-        run["Cloud Run API, as chatbot-run<br/>/v1/chat, /v1/markets, /v1/sign-in-link<br/>e5 embedder and Presidio in the container"]
+        run["Cloud Run API, as chatbot-run<br/>/v1/chat, /v1/markets, /v1/sign-in-link,<br/>/v1/actions, /v1/handoffs<br/>e5 embedder and Presidio in the container"]
         idp["Identity Platform<br/>email-link sign-in"]
         secrets["Secret Manager<br/>Gemini key, Turnstile secret,<br/>session key, API role URLs"]
         obs["Cloud Trace and Logging"]
-        firestore["Firestore (default) database<br/>sessions: redacted turns only"]
+        firestore["Firestore (default) database<br/>sessions: redacted turns, pending actions<br/>handoffs: the staff queue"]
     end
 
     gh["GitHub Actions: index workflow<br/>as the indexer role"]
@@ -329,8 +331,8 @@ The tier is decided from the validated token on each call, never from the conver
 Rules every tool follows:
 
 - It checks the caller's scope and that the account belongs to the caller's `sub`.
-- Action tools need an explicit "yes" from the user, and write an audit record: who, what, when,
-  and the decision.
+- Action tools need an explicit confirmation from the user, a button and never a typed «sí», and
+  write an audit record for every state change: who, what, when, and the decision.
 - The model never sees tokens. Tools return masked data only, e.g. "card ending 4417".
 - Staff copilots reach the same tools over MCP in M9, with the same checks. MCP tool descriptions
   and results are treated as untrusted input and pass through the guardrails.
@@ -368,6 +370,21 @@ port.
 
   Tools get `caller.sub` for ownership checks, never a token. The in-process adapter serves
   customers, and the MCP adapter (M9) has to pass the same contract suite.
+- **Actions are proposed by the model and confirmed by the customer** (`core/actions.py`, ADR
+  0008):
+  - the model's call stores a pending action in the session for 5 minutes, after an ownership
+    check, and the answer ends with the server's own summary and `event: confirm`
+  - `POST /v1/actions/{id}` is the button. It checks the owner, expiry, single use (a
+    version-checked session save) and step-up, now. Without step-up it's `403 step_up_required`:
+    the page emails a fresh sign-in link and the same button works after it
+  - every state change is an `audit_log` row, written as the insert-only `audit_writer`; the
+    `confirmed` row is written before the action runs, and if it can't be, nothing runs
+  - the database functions change only the caller's own card or ticket, so `app_gcp` can't write a
+    bank table directly
+- **Handoff is deterministic** (`core/handoff.py`): asking for a person, a repeated question
+  (cosine ≥ 0.95 with the last 3 query vectors), frustration twice, no sources twice, or the
+  conversation's token cap end the answer with `event: handoff`. A signed-in customer's button
+  puts the redacted transcript in the staff queue; staff read it with the `staff` claim.
 - **Signing in is email-link only** (Identity Platform, the engine behind Firebase Auth), so
   there are no passwords and no SMS:
   1. The page asks the API for a one-time link. The API checks Turnstile, then has Identity

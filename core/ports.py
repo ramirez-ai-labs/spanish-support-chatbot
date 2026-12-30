@@ -9,7 +9,9 @@ from core.tools import ToolRequest, ToolResult, ToolSpec, ToolStep
 from core.usage import LLMUsage, TokenUsage
 
 if TYPE_CHECKING:  # core.indexing, core.retrieval and core.sessions import this module
+    from core.actions import AuditRecord
     from core.cards import Card
+    from core.handoff import HandoffTicket
     from core.indexing import StoredChunk
     from core.retrieval import RetrievedChunk
     from core.sessions import Session, Turn
@@ -161,14 +163,52 @@ class ToolProvider(Protocol):
 
 
 class CardStore(Protocol):
-    """The synthetic bank's cards (migration 0005), read as the app's read-only role.
+    """The synthetic bank's cards (migrations 0005 and 0006), as the app's role.
 
-    Every read is by owner: the caller's verified `sub` is the only way in, so a customer can never
-    reach another's card, and the tools never take an owner from the model.
+    Every read and change is by owner: the caller's verified `sub` is the only way in, so a customer
+    can never reach another's card, and the tools never take an owner from the model.
     """
 
     def cards_of(self, sub: str) -> list["Card"]:
         """The owner's cards, by kind then last 4 digits; empty for an owner with none. Blocking."""
+        ...
+
+    def block(self, sub: str, last4: str) -> str:
+        """Blocks the owner's card: 'blocked', 'already_blocked' or 'not_found'. Blocking."""
+        ...
+
+
+class TicketStore(Protocol):
+    """The synthetic bank's support tickets (migration 0006). A ticket has a topic from a fixed
+    list and no free text, so nothing the model writes is stored."""
+
+    def open(self, sub: str, market: str, topic: str) -> str:
+        """Opens a ticket for the owner and returns its reference, such as T-7F3A09C2. Blocking."""
+        ...
+
+
+class AuditLog(Protocol):
+    """Where every state change of an action is recorded (`audit_log` in Neon, ADR 0008).
+
+    Append-only: the adapter can add rows and nothing else. `record` raises
+    `core.actions.AuditUnavailable` when the row wasn't stored, so the caller can fail closed: an
+    action whose `confirmed` row isn't stored never runs. Blocking: call it off the event loop.
+    """
+
+    def record(self, record: "AuditRecord") -> None: ...
+
+
+class HandoffQueue(Protocol):
+    """Customers waiting for a person (ADR 0008): Firestore on GCP, then Cosmos DB and DynamoDB.
+
+    Stores and returns tickets unchanged; who may add or read them is `core.handoff`'s rule. Every
+    method blocks: the API calls them off the event loop. Never logs a ticket's contents.
+    """
+
+    def put(self, ticket: "HandoffTicket") -> None: ...
+
+    def open_tickets(self, limit: int) -> list["HandoffTicket"]:
+        """The open tickets, newest first, at most `limit`."""
         ...
 
 

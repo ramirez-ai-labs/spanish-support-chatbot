@@ -24,6 +24,9 @@ services:
       # Conversations in memory: they last until the container stops. SESSION_STORE=none turns
       # memory off, as in the tests.
       SESSION_STORE: ${SESSION_STORE:-memory}
+      # Human handoff in memory: «quiero hablar con un agente» offers a person. Accepting needs a
+      # signed-in customer, which a local run doesn't have. HANDOFF_QUEUE=none turns it off.
+      HANDOFF_QUEUE: ${HANDOFF_QUEUE:-memory}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 10s
