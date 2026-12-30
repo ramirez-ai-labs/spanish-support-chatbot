@@ -1,10 +1,10 @@
 # Spanish Support Chatbot — Roadmap & Milestones
 
-Oct 30, 2026 · @Victor Ramirez
+Oct 30, 2026 · @Victor Ramirez · Re-planned Dec 30, 2026: M4 to M6 after M3 ran late, M5 split around the gate, M7 to M9 a week later
 
 ## Goal
 
-Ship one live, end-to-end Spanish support chatbot on GCP by January 10, 2027, then build the same system natively on Azure and AWS by February 7, and expose it to staff copilots through MCP servers by February 21.
+Ship one live, end-to-end Spanish support chatbot on GCP by January 10, 2027, then build the same system natively on Azure and AWS by February 14, and expose it to staff copilots through MCP servers by February 28.
 
 - **What it proves:** full system design and delivery: online and offline paths, identity, guardrails, evals, observability, cost, and scale tradeoffs.
 - **Constraint:** $0 to run. Free tiers only, synthetic customer data only, Gemini free tier as the LLM on every cloud.
@@ -201,9 +201,9 @@ Done when: the bot redacts PII, takes one confirmed action only for a step-up-ve
 - MFA on GitHub and Google, then Neon and Cloudflare: moved to M4 (#36). The action tools are built and tested but stay off (`action_tools = false`) until it's done, so M3's live demo is redaction, handoff and the read-only card tool; the step-up block-card demo comes with M4
 - [x] Tag `v0.3.0` (2026-12-30): redaction, sessions, the agent loop with the card tool, handoff, and the action tools built behind MFA
 
-### M4 · Evaluation quality gate (Dec 14–20)
+### M4 · Evaluation and security gate (Dec 30–Jan 5)
 
-Done when: a worse prompt, model or index fails CI, and eval cost is tracked separately.
+Done when: a worse prompt, model or index fails CI, eval cost is tracked separately, and every threat in the threat model points to the control and the test that cover it.
 
 **Demo:** a bad prompt change is blocked by CI; the bakeoff table shows why the model was chosen.
 
@@ -212,43 +212,60 @@ Done when: a worse prompt, model or index fails CI, and eval cost is tracked sep
 - [ ] Per-market test sets, about 50 questions each with expected sources, covering regional vocabulary (e.g., celular vs. móvil, cuenta de cheques vs. cuenta corriente)
 - [ ] Retrieval metrics from rag-evaluation-lab (pinned git tag): Recall@k, MRR
 - [ ] Answer quality via LLM-as-judge from chatbot-evaluation-system (pinned git tag), with a judge model different from the candidates
-- [ ] Security tests: cross-user access, prompt injection against tools, and PII leaks including tricky cases (SSN with spaces or no dashes, numbers and email addresses written out in words, every market's ID format)
+- [ ] Threat model (`docs/threat-model.md`): STRIDE for each trust boundary in the design doc (§3.2) and the OWASP Top 10 for LLM applications, each threat linked to its control and its test
+- [ ] `SECURITY.md`: how to report a vulnerability, what's in scope, and that the data is synthetic
+- [ ] Security tests: cross-user access, prompt injection against tools (through a retrieved policy chunk and through a tool result, neither of which may run or confirm an action), and PII leaks including tricky cases (SSN with spaces or no dashes, numbers and email addresses written out in words, every market's ID format)
 - [ ] Eval calls tagged `purpose=eval` in `llm_usage`
 - [ ] CI gate: block merge if scores drop below the last baseline; make it a required check
 - [ ] Model bakeoff: free-tier Gemini Flash and Flash-Lite (optionally one or two Bedrock models on AWS credits), same test sets, retrieved chunks and prompt; scored on quality, grounding, tool accuracy, time to first token and shadow cost
 - [ ] `eval --model <name>` CI job so the bakeoff reruns whenever a new model ships
 - [ ] ADR: chosen model, the cheapest and fastest that clears the quality bar
 
-### M5 · Hardening, dashboards and cost controls (Dec 21–Jan 3)
+### M5 · Hardening: limits, alerts and operations (Jan 6–8)
 
-Done when: limits, alerts and a cost and performance dashboard are live, with a load-test result.
+Done when: the bot survives a model outage and abuse, someone is alerted when it breaks, and there is a runbook and a load-test result.
 
-**Demo:** the dashboard with cost per conversation, time to first token by stage, and the load-test result.
+**Demo:** a Gemini 503 retried without the visitor noticing; a visitor over the limit refused politely; the k6 result against the 3-second target.
 
-- [ ] Per-user rate limits by tier; Cloud Run max-instance cap; retry with backoff for Gemini 429s
+Re-planned on Dec 30: the hardening a demo and a handoff need comes before the gate; dashboards and performance work moved to M5b, after it.
+
+- [ ] First, pulled forward: retry a Gemini 503 or 429 once, before the first chunk only, so nothing is shown twice; a "Reintentar" button when it still fails (a live 503 on Dec 30 showed the visitor a dead end)
+- [ ] Per-user rate limits by tier; Cloud Run max-instance cap
 - [ ] Per-user daily token budget by tier
+- [ ] Alerts on error rate, on time to first token, and on shadow-cost or token spikes
+- [ ] Runbook (`docs/runbook.md`): each alert, what it means, how to check it and how to roll back; plus the known limits
+- [ ] k6 load test against a mocked LLM; record p95 latency against the 3-second target
+
+### M6 · Showcase package (Jan 9–10)
+
+Done when: a stranger can understand, run and judge the project from the repo, as a finished engagement: problem, requirements, design, delivery, measured results and handoff.
+
+**Demo:** the 5-minute video, the case study and the design doc; the GCP showcase is live.
+
+- [ ] Case study (`docs/case-study.md`), written as a forward-deployed engagement: the customer problem and constraints, each of the 12 requirements beside its measured result, the key tradeoffs (from the ADRs), what a paid production deployment would change (a model with an SLA, provisioned throughput, per-tenant keys), and the handoff (runbook, alerts, known limits). Azure, AWS and MCP are phase 2: designed, not yet built
+- [ ] Final design doc: requirements, diagram, tradeoffs, identity, cost, observability, scaling plan, portability table
+- [ ] 5-minute demo video in Spanish and English: identity tiers, a step-up action, the eval gate blocking a worse change, one trace from click to first token
+- [ ] Friction log
+- [ ] README for a reviewer: what this demonstrates, the architecture diagram, a GIF of the step-up action, the stack, and the quick start
+- [ ] Resume bullet, LinkedIn post and Medium article
+
+### M5b · Dashboards and performance (Jan 11–17, after the gate)
+
+Done when: a cost and performance dashboard is live, and cold starts are measured and decided.
+
+**Demo:** the dashboard with cost per conversation and time to first token by stage.
+
+Moved from M5 on Dec 30, so the gate keeps M4 and M6 whole.
+
 - [ ] Cold starts: load e5 and Presidio at startup, quantized ONNX e5, startup CPU boost, warm-up ping that also wakes Neon, one reused HTTP client and DB pool
 - [ ] Answer cache for near-identical public policy questions, per market; never for signed-in tool results
 - [ ] Early stream event ("Buscando en las políticas…") and citations shown before the answer; no buffering in the stream
 - [ ] One OpenTelemetry span per step so time to first token breaks down by stage
 - [ ] Turn-level logs to BigQuery: latency, tokens, retrieval scores, handoffs, redaction counts, outcome
 - [ ] Looker Studio dashboard: shadow cost per conversation and per resolved conversation, cost by model and purpose, `prompt_parts` breakdown, cache hit rate, p50 and p95 time to first token by stage, redactions by type
-- [ ] Alerts on shadow-cost or token spikes and on error rate
-- [ ] k6 load test against a mocked LLM; record p95 latency against the 3-second target
 
-### M6 · Showcase package (Jan 4–10)
 
-Done when: a stranger can understand, run and judge the project from the repo.
-
-**Demo:** the 5-minute video and the design doc; the GCP showcase is live.
-
-- [ ] Final design doc: requirements, diagram, tradeoffs, identity, cost, observability, scaling plan, portability table
-- [ ] 5-minute demo video in Spanish and English: identity tiers, a step-up action, the cost dashboard
-- [ ] Friction log
-- [ ] README with architecture image and quick start
-- [ ] Resume bullet, LinkedIn post and Medium article
-
-### M7 · Azure build (Jan 11–24)
+### M7 · Azure build (Jan 18–31)
 
 Done when: the same UI talks to an Azure backend with the same answers, auth tiers and cost tracking.
 
@@ -267,7 +284,7 @@ Done when: the same UI talks to an Azure backend with the same answers, auth tie
 - [ ] Optional: Content Safety in the guardrails layer
 - [ ] ADR and design doc section: what changed on Azure and why
 
-### M8 · AWS build (Jan 25–Feb 7)
+### M8 · AWS build (Feb 1–14)
 
 Done when: the same UI talks to an AWS backend, and one dashboard compares cost and latency across all three clouds.
 
@@ -288,7 +305,7 @@ Done when: the same UI talks to an AWS backend, and one dashboard compares cost 
 - [ ] Decide before April 30, 2027 whether to upgrade AWS to the Paid plan
 - [ ] ADR and design doc section: what changed on AWS and why
 
-### M9 · MCP layer (Feb 8–21)
+### M9 · MCP layer (Feb 15–28)
 
 Done when: staff copilots can search policies, query cost and quality data, and use bank tools over MCP, with the same auth, ownership checks and audit log as the chatbot.
 
@@ -333,7 +350,7 @@ Prompts, one per week, then repeat:
 | Interview lands mid-build | Project isn't finished | Each milestone ends demoable; present what's live plus the design doc |
 | Gemini free-tier limits or model changes | 429 errors, or a model leaves the free tier | Retry with backoff; switch to Flash-Lite; provider sits behind an adapter |
 | Token use grows unnoticed | Free-tier quota runs out; production estimate balloons | Usage events from M1, token caps, spike alerts, `prompt_parts` breakdown |
-| Holiday weeks (M5) | Hardening slips | Push M7 and M8 back a week; never cut M4 or M6 |
+| Holiday weeks (M5) | Hardening slips | Push M7 and M8 back a week; never cut M4 or M6. Happened: M3 ran to Dec 30, so M5's dashboards moved after the gate (M5b) and M7 to M9 moved a week |
 | Presidio misses a market's ID format | PII reaches the model | A custom pattern per market plus tests in the eval suite |
 | Auth gap lets one user reach another's data or tools | Data leak or unauthorized action | Ownership checks in every tool; cross-user tests in the eval suite |
 | SMS step-up costs money | Surprise charges | Email one-time codes or TOTP only |

@@ -548,7 +548,7 @@ So serving scales out easily. The binding limits are elsewhere:
   load-tested, not run daily.
 - The demo caps Cloud Run at **1 instance**, to bound cost and blast radius.
 
-**Cost visibility (M1, M5):** every call records its tokens and purpose. Cost is computed at query
+**Cost visibility (M1, M5b):** every call records its tokens and purpose. Cost is computed at query
 time from a dated `model_prices` table, never hardcoded. That shows a production "shadow cost" even
 while the bill is $0.
 
@@ -647,7 +647,7 @@ calculator.
   adapter isolates it, and the M4 bakeoff reruns when models change.
 - **Shared Neon** is one failure point and one connection budget for three clouds. It's
   acceptable for a demo; the M6 version of this doc describes the production alternative.
-- **Cold starts** land on the first request after idle. M5 measures them and decides on
+- **Cold starts** land on the first request after idle. M5b measures them and decides on
   warm-up pings or startup CPU boost.
 - **Owner account.** The `prod` approval is only as strong as the owner's GitHub login. MFA is
   tracked in [#36](https://github.com/ramirez-ai-labs/spanish-support-chatbot/issues/36).

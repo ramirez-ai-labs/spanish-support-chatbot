@@ -55,12 +55,13 @@ change must leave the bot working; prefer one small merged PR per session over l
 | M1 Walking skeleton (GCP) | Nov 9–15 | GCP bootstrap + `shared` Terraform, Cloud Run deploy, JWT check, trace + usage event, `v0.1.0` |
 | M2 RAG + indexing | Nov 16–29 | Market-filtered retrieval with citations (US, MX, + one more) |
 | M3 Guardrails, agent, access | Nov 30–Dec 13 | PII redaction, tiered tools, step-up, handoff, audit log |
-| M4 Eval gate | Dec 14–20 | Regression fails CI; model bakeoff ADR |
-| M5 Hardening + dashboards | Dec 21–Jan 3 | Limits, alerts, cost/latency dashboard, k6 result |
-| M6 Showcase | Jan 4–10 | **Gate:** demo-ready GCP build, design doc, video |
-| M7 Azure | Jan 11–24 | Azure added to bootstrap; same app on Container Apps |
-| M8 AWS | Jan 25–Feb 7 | AWS added to bootstrap; same app on Lambda; cross-cloud dashboard |
-| M9 MCP | Feb 8–21 | Knowledge, ops and bank-tools MCP servers for staff |
+| M4 Eval + security gate | Dec 30–Jan 5 | MFA; regression fails CI; threat model; injection tests; model bakeoff ADR |
+| M5 Hardening | Jan 6–8 | Gemini retry, limits, alerts, runbook, k6 result |
+| M6 Showcase | Jan 9–10 | **Gate:** demo-ready GCP build, case study, design doc, video |
+| M5b Dashboards | Jan 11–17 | Cost/latency dashboard, cold starts (moved after the gate) |
+| M7 Azure | Jan 18–31 | Azure added to bootstrap; same app on Container Apps |
+| M8 AWS | Feb 1–14 | AWS added to bootstrap; same app on Lambda; cross-cloud dashboard |
+| M9 MCP | Feb 15–28 | Knowledge, ops and bank-tools MCP servers for staff |
 
 Never cut M4 or M6 to recover schedule; slip M7/M8 instead.
 
