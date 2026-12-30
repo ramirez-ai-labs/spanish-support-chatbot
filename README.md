@@ -22,9 +22,13 @@ sources under each answer. M3 is in progress. Shipped so far:
 - conversations kept in Firestore sessions, one market per conversation
 - an agent loop: signed-in customers can ask about their own cards (`check_card_status`), within
   5 model calls and 30,000 input tokens an answer; anonymous callers get no tools
-
-Next: step-up, the action tools (`block_card`, `open_ticket`), the audit log and human handoff. The
-action tools don't deploy until MFA is on every account that can approve a deploy (#36).
+- human handoff with no model call: asking for a person, a repeated question, frustration or no
+  sources twice offers a person, and a signed-in customer's button puts the redacted transcript
+  in a staff queue
+- action tools (`block_card`, `open_ticket`) the model can only propose: the customer confirms
+  with a button after step-up (a sign-in in the last 5 minutes), and every step is an
+  append-only audit row. Built and tested; they turn on once MFA is on every account that can
+  approve a deploy (#36)
 
 Try it at https://spanish-support-chatbot.pages.dev:
 - **Behind the page:** the chat page on Cloudflare Pages calls the API on Cloud Run.

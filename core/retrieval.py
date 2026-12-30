@@ -78,8 +78,14 @@ class Retriever:
         self.k = k
 
     def retrieve(self, question: str, market: str) -> list[RetrievedChunk]:
+        return self.search(self.embed(question), market)
+
+    def embed(self, question: str) -> list[float]:
+        """The question's query vector. Handoff compares it with earlier ones (ADR 0008)."""
+        return self._embedder.embed_query(question)
+
+    def search(self, vector: Sequence[float], market: str) -> list[RetrievedChunk]:
         if market not in self._markets:
             raise UnknownMarket(market)
-        vector = self._embedder.embed_query(question)
         hits = self._store.search(vector, [market, ALL], self.k, self._embedder.model)
         return [hit for hit in hits if hit.score >= self.min_score]

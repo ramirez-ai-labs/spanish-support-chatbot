@@ -88,3 +88,6 @@ button {
 }
 button:disabled { opacity: 0.5; cursor: wait; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.confirm { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-top: 0.6rem; }
+.confirm .note { flex-basis: 100%; margin: 0.2rem 0 0; }
+button.secondary { background: var(--card); color: inherit; border: 1px solid var(--border); }

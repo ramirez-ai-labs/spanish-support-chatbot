@@ -20,3 +20,9 @@ variable "labels" {
   type        = map(string)
   default     = { project = "showcase" }
 }
+
+variable "action_tools" {
+  description = "Turns on block_card and open_ticket (ADR 0008). Only after MFA is on every account that can approve a deploy (#36), migration 0006 is applied, and audit_writer's password is in neon-api-urls."
+  type        = bool
+  default     = false
+}
