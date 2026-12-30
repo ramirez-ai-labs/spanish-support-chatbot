@@ -199,6 +199,7 @@ Done when: the bot redacts PII, takes one confirmed action only for a step-up-ve
 - [x] Human-handoff rule: low retrieval score, repeated question or frustration, plus asking for a person and the token caps. No model call decides it; a signed-in customer's button puts the redacted transcript in a Firestore staff queue
 - [x] Firestore sessions keyed to `sub`, with random IDs and a 30-day TTL. The database comes first, in Terraform. Firestore's TTL policies have no free usage, so an expired session is refused on read, and saving a new session deletes up to 5 expired ones ([ADR 0008](adr/0008-guardrails-tools-access.md)). Live: the port and its contract suite, the memory and Firestore adapters (#145), and the API and page, with history sent as separate turns
 - MFA on GitHub and Google, then Neon and Cloudflare: moved to M4 (#36). The action tools are built and tested but stay off (`action_tools = false`) until it's done, so M3's live demo is redaction, handoff and the read-only card tool; the step-up block-card demo comes with M4
+- [x] Tag `v0.3.0` (2026-12-30): redaction, sessions, the agent loop with the card tool, handoff, and the action tools built behind MFA
 
 ### M4 · Evaluation quality gate (Dec 14–20)
 

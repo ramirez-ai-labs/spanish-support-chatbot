@@ -8,16 +8,18 @@
 retrieve their own market's policy doc in the top 4, and every market's national IDs are redacted
 before the model sees a message.**
 
-A Spanish-language support assistant for a fictional bank serving Spanish speakers in the US and
-Latin America. It answers from each market's policy docs with citations, takes confirmed actions
-(card status, block card, open ticket), and hands off to a human when unsure.
+A Spanish-language support assistant for a fictional bank serving Spanish speakers in the US,
+Latin America and Spain. It answers from each market's policy docs with citations, takes
+confirmed actions (card status, block card, open ticket), and hands off to a human when unsure.
 
 The goal is to show full system design, not just a chatbot: identity tiers, PII guardrails, an
 eval gate in CI, tracing, cost tracking, and the same app running natively on GCP, Azure and AWS,
 all on free tiers with synthetic data only.
 
-**Status:** M2 shipped: answers come from each market's policy docs (US, MX, SV, ES), with
-sources under each answer. M3 is in progress. Shipped so far:
+**Status:** M3 (guardrails, agent, access) shipped as
+[`v0.3.0`](https://github.com/ramirez-ai-labs/spanish-support-chatbot/releases/tag/v0.3.0), on
+top of M2's answers from each market's policy docs (US, MX, SV, ES), with sources under each
+answer. M4, the eval gate in CI, is next. M3 added:
 - personal data redacted before retrieval and the model, and in answers as they stream
 - conversations kept in Firestore sessions, one market per conversation
 - an agent loop: signed-in customers can ask about their own cards (`check_card_status`), within
@@ -27,8 +29,8 @@ sources under each answer. M3 is in progress. Shipped so far:
   in a staff queue
 - action tools (`block_card`, `open_ticket`) the model can only propose: the customer confirms
   with a button after step-up (a sign-in in the last 5 minutes), and every step is an
-  append-only audit row. Built and tested; they turn on once MFA is on every account that can
-  approve a deploy (#36)
+  append-only audit row. Built and tested; they turn on in M4, once MFA is on every account
+  that can approve a deploy (#36)
 
 Try it at https://spanish-support-chatbot.pages.dev:
 - **Behind the page:** the chat page on Cloudflare Pages calls the API on Cloud Run.
@@ -40,7 +42,9 @@ Try it at https://spanish-support-chatbot.pages.dev:
   - one trace from the browser to the model
   - one usage row with its shadow cost
 
-M2 (retrieval and indexing) shipped as
+M3 shipped as
+[`v0.3.0`](https://github.com/ramirez-ai-labs/spanish-support-chatbot/releases/tag/v0.3.0),
+M2 (retrieval and indexing) as
 [`v0.2.0`](https://github.com/ramirez-ai-labs/spanish-support-chatbot/releases/tag/v0.2.0).
 M1 shipped as [`v0.1.0`](https://github.com/ramirez-ai-labs/spanish-support-chatbot/releases/tag/v0.1.0),
 and M0 (local bot, CI, guardrails) as
