@@ -289,6 +289,7 @@ to rotate (then redeploy):
 ```bash
 bash infra/scripts/neon-role-password.sh usage_writer   # -> neon-api-urls
 bash infra/scripts/neon-role-password.sh app_gcp        # -> neon-api-urls
+bash infra/scripts/neon-role-password.sh audit_writer   # -> neon-api-urls (M3, after 0006)
 bash infra/scripts/neon-role-password.sh indexer        # -> neon-indexer-urls
 bash infra/scripts/neon-role-password.sh indexer dev    # -> neon-indexer-urls
 ```
@@ -300,7 +301,8 @@ lands only after the value is in.
 | --- | --- | --- | --- |
 | `chatbot_owner` | everything (Neon admin role); migrations only | `neon-owner-urls` | you |
 | `usage_writer` | `INSERT` into `llm_usage`, nothing else | `neon-api-urls` | `chatbot-run` |
-| `app_gcp` | `SELECT` on `chunks` and `bank.cards`, nothing else | `neon-api-urls` | `chatbot-run` |
+| `app_gcp` | `SELECT` on `chunks` and `bank.cards`; `EXECUTE` on `bank.block_card` and `bank.open_ticket`, nothing else | `neon-api-urls` | `chatbot-run` |
+| `audit_writer` | `INSERT` into `audit_log`, nothing else | `neon-api-urls` | `chatbot-run` |
 | `indexer` | `SELECT`, `INSERT`, `UPDATE`, `DELETE` on `chunks`, nothing else | `neon-indexer-urls` | `indexer-ci` |
 
 `indexer-ci` is the knowledge indexing workflow's account (ADR 0007). Google trusts it only for
@@ -312,6 +314,8 @@ Actions secret `GCP_INDEXER_SA` (bootstrap output `indexer_service_account`).
 - [x] M2: migration 0004 applied (2026-11-02)
 - [x] M2: `app_gcp` and `indexer` passwords set; `GCP_INDEXER_SA` added (#84, 2026-11-02)
 - [x] M3: migration 0005 (`bank` schema) applied on `main` and `dev`; a test user seeded (2026-11-23)
+- [ ] M3: migration 0006 (action functions, `bank.tickets`, `audit_log`) applied on `main` and
+  `dev`, then `audit_writer`'s password set. Before the action tools are turned on (below)
 
 ### Seed test users' synthetic cards (M3, after 0005)
 
@@ -327,6 +331,31 @@ bash infra/scripts/seed-test-user.sh <email> [market]
 
 To seed by user ID instead (several at once, or on `dev`), with `MIGRATIONS_DATABASE_URL` set as
 above: `uv run python -m migrations.seed_bank --market US <sub> [<sub> ...]`. Never commit subs.
+
+### Turn on the action tools (M3, once, after MFA)
+
+`block_card` and `open_ticket` change a customer's account, so they deploy only after MFA is on every
+account that can approve a deploy (#36): the `prod` approval is only as safe as the GitHub login.
+Then, in this order:
+
+1. Migration 0006 applied, and `audit_writer`'s password set (above). The API refuses to start with
+   the action tools on and no audit log to write to.
+2. Set the `gcp` stack's `action_tools = true` in a PR. Its apply sets `ACTION_TOOLS=on` and
+   `AUDIT_LOG=neon` on Cloud Run.
+3. Check it: sign in on the chat page as a seeded test user, ask to block a card, press
+   «Confirmar», open the new sign-in link, and press it again. Then look for the
+   `proposed`, `denied`, `confirmed` and `executed` rows in `audit_log` (as the owner).
+
+### Grant the staff claim (M3, per staff user)
+
+Staff read the handoff queue (`GET /v1/handoffs`) with the `staff` custom claim. Only the project
+owner sets it, from their machine, never the user. The user signs in on the chat page once, so
+their user ID exists; the claim reaches their token at its next refresh or sign-in:
+
+```bash
+bash infra/scripts/set-staff.sh <uid>            # grant
+bash infra/scripts/set-staff.sh <uid> --remove   # remove
+```
 
 ### Count the secret versions (when adding a secret)
 

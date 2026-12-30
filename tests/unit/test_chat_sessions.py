@@ -276,8 +276,11 @@ class RecordingRetriever:
     def __init__(self) -> None:
         self.queries: list[str] = []
 
-    def retrieve(self, query: str, market: str) -> list[object]:
+    def embed(self, query: str) -> list[float]:
         self.queries.append(query)
+        return [1.0, 0.0]
+
+    def search(self, vector: list[float], market: str) -> list[object]:
         return []
 
 
