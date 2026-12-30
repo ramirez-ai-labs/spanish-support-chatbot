@@ -14,7 +14,8 @@ from urllib.parse import quote, urlsplit, urlunsplit
 import psycopg
 from psycopg import sql
 
-ROLES = {"usage_writer", "app_gcp", "indexer"}  # the app roles created by migrations/0001 and 0004
+# The app roles created by migrations 0001, 0004 and 0006.
+ROLES = {"usage_writer", "app_gcp", "indexer", "audit_writer"}
 
 
 def main() -> int:

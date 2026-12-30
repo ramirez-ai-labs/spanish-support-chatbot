@@ -8,9 +8,11 @@ import asyncio
 import json
 import logging
 import os
+import re
 import time
-from collections.abc import AsyncIterator, Callable, Mapping
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from pathlib import Path
+from typing import Literal
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -19,15 +21,26 @@ from opentelemetry import propagate, trace
 from opentelemetry.trace import SpanKind, Status, StatusCode
 from pydantic import BaseModel, Field
 
+from core.actions import Action, ActionRefused, Actions
 from core.bot_check import BotCheckFailed
-from core.chat import MAX_MESSAGE_CHARS, ChatService, KnowledgeUnavailable, Prepared, Sources
+from core.chat import (
+    MAX_MESSAGE_CHARS,
+    ChatService,
+    Confirm,
+    KnowledgeUnavailable,
+    Prepared,
+    Sources,
+)
+from core.handoff import Handoff, HandoffRefused, HandoffRules, Handoffs
 from core.identity import ANONYMOUS, Caller, IdentityUnavailable, InvalidToken, caller_for
 from core.knowledge import Market, load_docs, load_markets
 from core.pii import DetectorUnavailable
 from core.ports import (
+    AuditLog,
     BotCheck,
     DeployProbe,
     Embedder,
+    HandoffQueue,
     IdentityProvider,
     LLMProvider,
     PIIDetector,
@@ -64,6 +77,22 @@ class SignInLinkRequest(BaseModel):
     email: str = Field(min_length=3, max_length=MAX_EMAIL_CHARS)
 
 
+class ActionDecision(BaseModel):
+    """The customer's button for a proposed action (ADR 0008): never a chat message."""
+
+    session_id: str = Field(min_length=1, max_length=64)  # the conversation that proposed it
+    decision: Literal["confirm", "decline"]
+
+
+ACTION_ID = re.compile(r"[0-9a-f]{32}")
+
+
+class HandoffRequest(BaseModel):
+    """The customer accepted a person, in the conversation that offered one."""
+
+    session_id: str = Field(min_length=1, max_length=64)
+
+
 # Browser-side timings the page sends with each message (X-Client-Timing: check=1234), so a trace
 # covers the wait before the request left the page, which the server can't see. Untrusted: only
 # these keys, whole milliseconds up to two minutes; anything else is ignored, never refused.
@@ -83,6 +112,20 @@ def client_timing(header: str | None) -> dict[str, int]:
 
 # Status codes for the refusals the API returns before doing any work.
 SIGN_IN_STATUS = {"invalid_email": 400, "too_many_attempts": 429, "sign_in_unavailable": 503}
+ACTION_STATUS = {
+    "sign_in_required": 401,
+    "step_up_required": 403,  # the page sends a sign-in link, then the same button works again
+    "action_not_found": 404,  # unknown, used, expired and swept, or someone else's: all the same
+    "action_expired": 410,
+    "actions_unavailable": 503,
+    "audit_unavailable": 503,  # the confirmation wasn't recorded, so nothing ran
+}
+HANDOFF_STATUS = {
+    "sign_in_required": 401,  # a ticket needs an owner to reply to
+    "staff_only": 403,
+    "handoff_not_offered": 409,  # no person was offered in this conversation
+    "handoff_unavailable": 503,
+}
 
 
 def build_llm() -> LLMProvider:
@@ -292,22 +335,78 @@ def build_retriever(embedder: Embedder | None, markets: Mapping[str, Market]) ->
     raise ValueError(f"Unknown KNOWLEDGE_STORE: {store!r} (expected 'neon', 'memory' or 'none')")
 
 
-def build_tools() -> ToolProvider | None:
+def action_tools_on() -> bool:
+    """ACTION_TOOLS=on adds block_card and open_ticket. Off by default, and off on GCP until MFA is
+    on every account that can approve a deploy (#36)."""
+    choice = os.environ.get("ACTION_TOOLS", "off")
+    if choice not in ("on", "off"):
+        raise ValueError(f"Unknown ACTION_TOOLS: {choice!r} (expected 'on' or 'off')")
+    return choice == "on"
+
+
+def build_tools() -> tuple[ToolProvider | None, list[Action]]:
     """The customer tools, from CARD_STORE; none by default (tests, local runs), so no tools.
 
-    `neon` reads the synthetic bank's cards as the read-only app_gcp role (migration 0005).
+    `neon` uses the synthetic bank as the app_gcp role: it reads cards (migration 0005), and with
+    ACTION_TOOLS=on runs the action functions (migration 0006), which it can execute but whose
+    tables it can't write. Returns the provider and the action tools' server side.
     """
     store = os.environ.get("CARD_STORE", "none")
     if store == "none":
-        return None
-    if store == "neon":
-        from adapters.shared.in_process_tools import InProcessToolProvider, Tool
-        from adapters.shared.neon_cards import NeonCardStore
-        from core.cards import CHECK_CARD_STATUS, check_card_status
+        return None, []
+    if store != "neon":
+        raise ValueError(f"Unknown CARD_STORE: {store!r} (expected 'neon' or 'none')")
+    from adapters.shared.in_process_tools import InProcessToolProvider, Tool
+    from adapters.shared.neon_cards import NeonCardStore
+    from core.cards import CHECK_CARD_STATUS, check_card_status
 
-        cards = NeonCardStore(neon_url("app_gcp"))
-        return InProcessToolProvider([Tool(CHECK_CARD_STATUS, check_card_status(cards))])
-    raise ValueError(f"Unknown CARD_STORE: {store!r} (expected 'neon' or 'none')")
+    cards = NeonCardStore(neon_url("app_gcp"))
+    tools = [Tool(CHECK_CARD_STATUS, check_card_status(cards))]
+    actions: list[Action] = []
+    if action_tools_on():
+        from adapters.shared.neon_tickets import NeonTicketStore
+        from core.cards import BLOCK_CARD, BlockCard, block_card
+        from core.tickets import OPEN_TICKET, OpenTicket, open_ticket
+
+        tickets = NeonTicketStore(neon_url("app_gcp"))
+        tools += [Tool(BLOCK_CARD, block_card(cards)), Tool(OPEN_TICKET, open_ticket(tickets))]
+        actions = [BlockCard(cards), OpenTicket()]
+    return InProcessToolProvider(tools), actions
+
+
+def build_handoff_queue() -> HandoffQueue | None:
+    """Where customers wait for a person, from HANDOFF_QUEUE; none by default (tests, local runs),
+    which also turns the handoff triggers off. `firestore` uses this project's (default) database.
+    """
+    choice = os.environ.get("HANDOFF_QUEUE", "none")
+    if choice == "none":
+        return None
+    if choice == "memory":
+        from adapters.shared.memory_handoffs import MemoryHandoffQueue
+
+        return MemoryHandoffQueue()
+    if choice == "firestore":
+        from adapters.gcp.firestore_handoffs import firestore_handoff_queue
+
+        return firestore_handoff_queue(os.environ["GOOGLE_CLOUD_PROJECT"])
+    raise ValueError(
+        f"Unknown HANDOFF_QUEUE: {choice!r} (expected 'firestore', 'memory' or 'none')"
+    )
+
+
+def build_audit_log() -> AuditLog | None:
+    """Where action decisions are recorded, from AUDIT_LOG; none by default (tests, local runs).
+
+    `neon` inserts as the insert-only audit_writer role (migration 0006).
+    """
+    choice = os.environ.get("AUDIT_LOG", "none")
+    if choice == "none":
+        return None
+    if choice == "neon":
+        from adapters.shared.neon_audit import NeonAuditLog
+
+        return NeonAuditLog(neon_url("audit_writer"))
+    raise ValueError(f"Unknown AUDIT_LOG: {choice!r} (expected 'neon' or 'none')")
 
 
 def build_tracing() -> Callable[[], None] | None:
@@ -346,6 +445,9 @@ def create_app(
     pii_detector: PIIDetector | None = None,
     sessions: Sessions | None = None,
     tools: ToolProvider | None = None,
+    actions: Sequence[Action] = (),
+    audit: AuditLog | None = None,
+    handoff_queue: HandoffQueue | None = None,
 ) -> FastAPI:
     if markets is None:
         markets = load_markets(KNOWLEDGE / "markets.yaml")
@@ -361,11 +463,24 @@ def create_app(
         retriever = build_retriever(build_embedder(), markets)
         pii_detector = build_pii_detector()
         sessions = build_sessions()
-        tools = build_tools()
+        tools, actions = build_tools()
+        audit = build_audit_log()
+        handoff_queue = build_handoff_queue()
     cloud = os.environ.get("CLOUD", "local")
     if pii_detector is None and cloud != "local":
         # Redaction is a guarantee, not a setting: a missing variable must not switch it off.
         raise RuntimeError(f"PII_DETECTOR is required when CLOUD={cloud!r} (ADR 0008)")
+    action_service: Actions | None = None
+    if actions:
+        # An action that can't be recorded, or kept for its button, must not be offered at all.
+        if audit is None or sessions is None or tools is None:
+            raise RuntimeError("Action tools need AUDIT_LOG, SESSION_STORE and CARD_STORE")
+        action_service = Actions(actions, tools, audit, sessions, cloud=cloud)
+    handoffs: Handoffs | None = None
+    if handoff_queue is not None:
+        if sessions is None:  # the triggers count across a conversation, and a ticket needs one
+            raise RuntimeError("HANDOFF_QUEUE needs SESSION_STORE")
+        handoffs = Handoffs(handoff_queue, sessions)
     chat = ChatService(
         llm,
         usage=usage,
@@ -374,6 +489,8 @@ def create_app(
         redactor=Redactor(pii_detector) if pii_detector is not None else None,
         sessions=sessions,
         tools=tools,
+        actions=action_service,
+        handoff=HandoffRules() if handoffs is not None else None,
     )
 
     def identify(authorization: str | None) -> Caller:
@@ -433,7 +550,7 @@ def create_app(
             CORSMiddleware,
             allow_origins=origins,
             allow_methods=["GET", "POST"],
-            allow_headers=[
+            allow_headers=[  # the same for the action buttons
                 "content-type",
                 "authorization",
                 "traceparent",
@@ -550,7 +667,19 @@ def create_app(
                 async for event in chat.reply(
                     turn.redacted, request.market, turn.session, caller=caller
                 ):
-                    if isinstance(event, Sources):
+                    if isinstance(event, Confirm):
+                        # Last: the page shows the server's summary with the buttons. Not logged.
+                        data = json.dumps(
+                            {"action_id": event.action_id, "summary": event.summary},
+                            ensure_ascii=False,
+                        )
+                        yield f"event: confirm\ndata: {data}\n\n"
+                        span.set_attribute("chat.action_proposed", True)
+                    elif isinstance(event, Handoff):
+                        # Before `done`: the page offers a person. The reason is a code.
+                        yield f"event: handoff\ndata: {json.dumps({'reason': event.reason})}\n\n"
+                        span.set_attribute("chat.handoff_reason", event.reason)
+                    elif isinstance(event, Sources):
                         # Before the first delta, so the page can show them as the answer streams.
                         sources = [vars(source) for source in event.sources]
                         data = json.dumps({"sources": sources}, ensure_ascii=False)
@@ -603,6 +732,165 @@ def create_app(
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
+
+    @app.post("/v1/actions/{action_id}")
+    async def post_action(action_id: str, request: ActionDecision, http: Request) -> Response:
+        # The customer's button: the only way an action runs (ADR 0008). The same token and bot
+        # checks as chat, then `decide` checks the owner, expiry, single use and step-up, now.
+        span = tracer.start_span(
+            "POST /v1/actions",
+            context=propagate.extract(http.headers),
+            kind=SpanKind.SERVER,
+            attributes={
+                "http.request.method": "POST",
+                "http.route": "/v1/actions/{action_id}",
+                "action.decision": request.decision,
+            },
+        )
+        caller, rejection = ANONYMOUS, None
+        decided = None
+        with trace.use_span(span, record_exception=False, set_status_on_exception=False):
+            try:
+                # Off the event loop: the token check may fetch keys, the bot check calls out.
+                caller = await asyncio.to_thread(identify, http.headers.get("authorization"))
+                rejection = await asyncio.to_thread(
+                    check_bot, http.headers.get("cf-turnstile-response")
+                )
+            except InvalidToken as exc:
+                rejection = (exc.reason, 401)
+            except IdentityUnavailable:
+                rejection = ("auth_unavailable", 503)
+            if rejection is None and action_service is None:
+                rejection = ("actions_unavailable", 503)
+            if rejection is None and not ACTION_ID.fullmatch(action_id):
+                rejection = ("action_not_found", 404)
+            if rejection is None and action_service is not None:
+                span.set_attribute("auth.tier", caller.tier.value)
+                context = span.get_span_context()
+                try:
+                    decided = await action_service.decide(
+                        caller,
+                        request.session_id,
+                        action_id,
+                        confirm=request.decision == "confirm",
+                        trace_id=f"{context.trace_id:032x}" if context.is_valid else None,
+                    )
+                except ActionRefused as exc:
+                    rejection = (exc.reason, ACTION_STATUS.get(exc.reason, 503))
+            if rejection is not None:
+                logger.info("request_rejected reason=%s", rejection[0])
+        if rejection is not None or decided is None:
+            reason, status = rejection or ("actions_unavailable", 503)
+            await asyncio.to_thread(end_rejected, span, reason, status)
+            if status == 401 and reason != "sign_in_required":
+                return JSONResponse(
+                    {"error": "invalid_token"},
+                    status_code=401,
+                    headers={"WWW-Authenticate": 'Bearer error="invalid_token"'},
+                )
+            return JSONResponse({"error": reason}, status_code=status)
+        span.set_attributes({"action.outcome": decided.status, "http.response.status_code": 200})
+        span.end()
+        if flush_traces is not None:
+            await asyncio.to_thread(flush_traces)
+        return JSONResponse({"status": decided.status, "message": decided.message})
+
+    def refused(span: trace.Span, reason: str, status: int) -> JSONResponse:
+        end_rejected(span, reason, status)
+        if status == 401 and reason not in ("sign_in_required",):
+            return JSONResponse(
+                {"error": "invalid_token"},
+                status_code=401,
+                headers={"WWW-Authenticate": 'Bearer error="invalid_token"'},
+            )
+        return JSONResponse({"error": reason}, status_code=status)
+
+    @app.post("/v1/handoffs")
+    async def post_handoff(request: HandoffRequest, http: Request) -> Response:
+        # The customer's «Hablar con una persona» button, after the same checks as chat.
+        span = tracer.start_span(
+            "POST /v1/handoffs",
+            context=propagate.extract(http.headers),
+            kind=SpanKind.SERVER,
+            attributes={"http.request.method": "POST", "http.route": "/v1/handoffs"},
+        )
+        caller, rejection = ANONYMOUS, None
+        reference: str | None = None
+        with trace.use_span(span, record_exception=False, set_status_on_exception=False):
+            try:
+                caller = await asyncio.to_thread(identify, http.headers.get("authorization"))
+                rejection = await asyncio.to_thread(
+                    check_bot, http.headers.get("cf-turnstile-response")
+                )
+            except InvalidToken as exc:
+                rejection = (exc.reason, 401)
+            except IdentityUnavailable:
+                rejection = ("auth_unavailable", 503)
+            if rejection is None and handoffs is None:
+                rejection = ("handoff_unavailable", 503)
+            if rejection is None and handoffs is not None:
+                try:
+                    reference = await handoffs.request(caller, request.session_id)
+                except HandoffRefused as exc:
+                    rejection = (exc.reason, HANDOFF_STATUS.get(exc.reason, 503))
+            if rejection is not None:
+                logger.info("request_rejected reason=%s", rejection[0])
+        if rejection is not None or reference is None:
+            reason, status = rejection or ("handoff_unavailable", 503)
+            return await asyncio.to_thread(refused, span, reason, status)
+        span.set_attributes({"chat.outcome": "handoff", "http.response.status_code": 201})
+        span.end()
+        if flush_traces is not None:
+            await asyncio.to_thread(flush_traces)
+        return JSONResponse({"reference": reference}, status_code=201)
+
+    @app.get("/v1/handoffs")
+    async def get_handoffs(http: Request) -> Response:
+        # The staff queue: only for a token with the `staff` claim, set by script. The transcripts
+        # are redacted; nothing here is logged but the count.
+        span = tracer.start_span(
+            "GET /v1/handoffs",
+            context=propagate.extract(http.headers),
+            kind=SpanKind.SERVER,
+            attributes={"http.request.method": "GET", "http.route": "/v1/handoffs"},
+        )
+        caller, rejection = ANONYMOUS, None
+        tickets = None
+        with trace.use_span(span, record_exception=False, set_status_on_exception=False):
+            try:
+                caller = await asyncio.to_thread(identify, http.headers.get("authorization"))
+            except InvalidToken as exc:
+                rejection = (exc.reason, 401)
+            except IdentityUnavailable:
+                rejection = ("auth_unavailable", 503)
+            if rejection is None and handoffs is None:
+                rejection = ("handoff_unavailable", 503)
+            if rejection is None and handoffs is not None:
+                try:
+                    tickets = await handoffs.queue(caller)
+                except HandoffRefused as exc:
+                    rejection = (exc.reason, HANDOFF_STATUS.get(exc.reason, 503))
+            if rejection is not None:
+                logger.info("request_rejected reason=%s", rejection[0])
+        if rejection is not None or tickets is None:
+            reason, status = rejection or ("handoff_unavailable", 503)
+            return await asyncio.to_thread(refused, span, reason, status)
+        span.set_attributes({"handoff.count": len(tickets), "http.response.status_code": 200})
+        span.end()
+        if flush_traces is not None:
+            await asyncio.to_thread(flush_traces)
+        body = [
+            {
+                "reference": t.reference,
+                "sub": t.sub,
+                "market": t.market,
+                "reason": t.reason,
+                "created_at": t.created_at,
+                "transcript": [{"question": x.question, "answer": x.answer} for x in t.transcript],
+            }
+            for t in tickets
+        ]
+        return JSONResponse({"handoffs": body}, headers={"Cache-Control": "no-store"})
 
     @app.post("/v1/sign-in-link")
     def post_sign_in_link(request: SignInLinkRequest, http: Request) -> Response:
