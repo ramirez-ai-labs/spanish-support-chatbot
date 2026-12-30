@@ -132,10 +132,79 @@ trace and a usage record for every call, deployed by CI.
 a US and as a Mexican customer. Each stream starts with sources from its own market (or all)
 only, then the answer, then `done`. The close-out is [#90].
 
+## M3 · Guardrails, agent and access (Nov 3–Dec 30, [`v0.3.0`][v0.3.0])
+
+**Goal:** no personal data reaches the model or the page, the bot remembers the conversation,
+signed-in customers can ask about their own cards, actions need a step-up-verified owner's
+confirmation, and a person is offered when the bot can't help.
+
+1. **Design first** ([#115], [#116], [ADR 0008](adr/0008-guardrails-tools-access.md)): redaction,
+   sessions, tools, step-up, audit and handoff in one ADR, amended as building found gaps. The
+   first amendment ([#125]) let a signed-in customer reach step-up at all.
+2. **Presidio on its own, measured before it was used** ([#117], [#118]): Presidio and spaCy's
+   Spanish model baked into the image and loaded with no network call, behind a `PIIDetector`
+   port with a contract suite.
+3. **Redaction of the message** ([#119]): right after the token, bot and market checks, before
+   retrieval or the model. An allowlist of types, every market's IDs checked by their check digits,
+   and `<TYPE_n>` placeholders. `reply` accepts only a `Redacted` value, so mypy refuses any path
+   that hands raw text on. It fails closed, and a cloud deploy without a detector refuses to start.
+   Cloud Run then read 92% of 1 GiB at idle, so it went to 2 GiB, still inside the free tier
+   ([#120]).
+4. **Redaction of the answer** ([#121]): a pattern scan as it streams, holding back the last 64
+   characters so an ID split across chunks is caught whole; anything found becomes «[dato
+   protegido]». A review then closed gaps in both directions ([#128]).
+5. **Staying free** ([#122], [#123], [#131]–[#133]): image layers made reproducible, so the live
+   image and its rollback share layers in the 0.5 GB registry; the size warning reads the real
+   size; the Neon secrets merged so the project holds 6, the free tier, with a test that keeps it
+   there.
+6. **Sessions, one piece per PR** ([#126], [#129], [#130], [#145], [#146]): the Firestore database,
+   then the placeholder key's secret, the port, the adapter, and only then the wiring. History goes
+   to the model as separate turns, so a customer can't type text that poses as an earlier answer.
+   A review after it went live ([#147]) made it one market per conversation and retrieved short
+   follow-ups together with the previous question; [#170] searches them alone too, after
+   "abrie cuenta nueva" lost its doc when glued to the earlier question.
+7. **CI that survives its dependencies** ([#140]–[#144], [#156]): cached providers and wheels,
+   retries for GitHub's 504s, and a pinned e5 download that retries Hugging Face's empty 502s
+   instead of dropping its checksum.
+8. **The read-only tool** ([#157], [#160], [#161], [#162]): migration 0005 stores only each card's
+   last 4 digits, so no full number exists. The `LLMProvider` port learned tool calls, then the agent
+   loop: no tools for anonymous callers, `check_card_status` for signed-in ones, scoped to the
+   verified `sub`, with a step cap and a token budget.
+9. **Actions, audit and handoff** ([#175], [#176]): migration 0006 first, applied before the code.
+   The actions are `security definer` functions that change only the named owner's rows, and the
+   audit log has an insert-only `audit_writer` role. The model can only propose an action; the
+   customer's button checks owner, expiry, single use and step-up, and the `confirmed` audit row is
+   written before the action runs. Handoff needs no model call. The actions stay off
+   (`action_tools = false`) until MFA is done ([#178] moved it to M4, where it comes first).
+10. **The page** ([#177]): a bank help center instead of a generic chat app, with the CSP
+    unchanged.
+
+**Measured along the way**
+
+| What | Value |
+| --- | --- |
+| Image with Presidio, uncompressed / compressed | 564 → **890 MB** / 222 → **340 MB** |
+| Presidio load / first detection | **7.1 s** / 71 ms; ready to serve +3.2 s |
+| API memory at idle | 356 → 525 MiB locally; Cloud Run at 92% of 1 GiB, so **2 GiB** |
+| 3 rounds of 20 concurrent PII messages | +40 MiB peak, flat; **60 of 60** completed |
+| Hard PII cases reaching the model, before → after review | 8 of 34 → **2 of 34**; detecting 2,000 characters in 46 ms |
+| Output scan | ~0.6 ms a chunk; the same output for any chunk size from 1 to 80 characters |
+| Registry, live + rollback | ~346 MB after one line of app code, ~446 MB after a package layer, of 500 MB |
+| Short follow-ups found | **10 of 10** keeping both searches, vs. 9 of 10 at best with one list of 4 |
+| Smoke set, real model | **35** questions pass, including 9 follow-up pairs |
+| Model calls per answer | **1** with no tool, **2** for a card question, at most 5 |
+| Token caps | 30,000 input tokens an answer, 150,000 a conversation |
+
+**The demo,** live: a typed ID becomes a placeholder before the model sees it; a signed-in customer
+asks «¿Cómo están mis tarjetas?» and gets each card by its last 4 digits, in two model calls; asking
+for a person offers the handoff. Blocking a card after step-up is built and tested, and goes live
+with M4.
+
 [v0.0.1]: https://github.com/ramirez-ai-labs/spanish-support-chatbot/releases/tag/v0.0.1
 [v0.1.0]: https://github.com/ramirez-ai-labs/spanish-support-chatbot/releases/tag/v0.1.0
 [v0.1.1]: https://github.com/ramirez-ai-labs/spanish-support-chatbot/releases/tag/v0.1.1
 [v0.2.0]: https://github.com/ramirez-ai-labs/spanish-support-chatbot/releases/tag/v0.2.0
+[v0.3.0]: https://github.com/ramirez-ai-labs/spanish-support-chatbot/releases/tag/v0.3.0
 
 [#1]: https://github.com/ramirez-ai-labs/spanish-support-chatbot/pull/1
 [#3]: https://github.com/ramirez-ai-labs/spanish-support-chatbot/pull/3
@@ -185,3 +254,34 @@ only, then the answer, then `done`. The close-out is [#90].
 [#109]: https://github.com/ramirez-ai-labs/spanish-support-chatbot/pull/109
 [#110]: https://github.com/ramirez-ai-labs/spanish-support-chatbot/pull/110
 [#113]: https://github.com/ramirez-ai-labs/spanish-support-chatbot/pull/113
+[#115]: https://github.com/ramirez-ai-labs/spanish-support-chatbot/pull/115
+[#116]: https://github.com/ramirez-ai-labs/spanish-support-chatbot/pull/116
+[#117]: https://github.com/ramirez-ai-labs/spanish-support-chatbot/pull/117
+[#118]: https://github.com/ramirez-ai-labs/spanish-support-chatbot/pull/118
+[#119]: https://github.com/ramirez-ai-labs/spanish-support-chatbot/pull/119
+[#120]: https://github.com/ramirez-ai-labs/spanish-support-chatbot/pull/120
+[#121]: https://github.com/ramirez-ai-labs/spanish-support-chatbot/pull/121
+[#122]: https://github.com/ramirez-ai-labs/spanish-support-chatbot/pull/122
+[#123]: https://github.com/ramirez-ai-labs/spanish-support-chatbot/pull/123
+[#125]: https://github.com/ramirez-ai-labs/spanish-support-chatbot/pull/125
+[#126]: https://github.com/ramirez-ai-labs/spanish-support-chatbot/pull/126
+[#128]: https://github.com/ramirez-ai-labs/spanish-support-chatbot/pull/128
+[#129]: https://github.com/ramirez-ai-labs/spanish-support-chatbot/pull/129
+[#130]: https://github.com/ramirez-ai-labs/spanish-support-chatbot/pull/130
+[#131]: https://github.com/ramirez-ai-labs/spanish-support-chatbot/pull/131
+[#133]: https://github.com/ramirez-ai-labs/spanish-support-chatbot/pull/133
+[#140]: https://github.com/ramirez-ai-labs/spanish-support-chatbot/pull/140
+[#144]: https://github.com/ramirez-ai-labs/spanish-support-chatbot/pull/144
+[#145]: https://github.com/ramirez-ai-labs/spanish-support-chatbot/pull/145
+[#146]: https://github.com/ramirez-ai-labs/spanish-support-chatbot/pull/146
+[#147]: https://github.com/ramirez-ai-labs/spanish-support-chatbot/pull/147
+[#156]: https://github.com/ramirez-ai-labs/spanish-support-chatbot/pull/156
+[#157]: https://github.com/ramirez-ai-labs/spanish-support-chatbot/pull/157
+[#160]: https://github.com/ramirez-ai-labs/spanish-support-chatbot/pull/160
+[#161]: https://github.com/ramirez-ai-labs/spanish-support-chatbot/pull/161
+[#162]: https://github.com/ramirez-ai-labs/spanish-support-chatbot/pull/162
+[#170]: https://github.com/ramirez-ai-labs/spanish-support-chatbot/pull/170
+[#175]: https://github.com/ramirez-ai-labs/spanish-support-chatbot/pull/175
+[#176]: https://github.com/ramirez-ai-labs/spanish-support-chatbot/pull/176
+[#177]: https://github.com/ramirez-ai-labs/spanish-support-chatbot/pull/177
+[#178]: https://github.com/ramirez-ai-labs/spanish-support-chatbot/pull/178

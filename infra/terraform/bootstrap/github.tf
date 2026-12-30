@@ -34,8 +34,9 @@ import {
 #trivy:ignore:GIT-0001
 #trivy:ignore:GIT-0003
 resource "github_repository" "this" {
-  name        = local.repository
-  description = local.repository
+  name = local.repository
+  # Claims only what is live. Add the eval gate when M4 ships it.
+  description = "Spanish-language bank support assistant for the US, Mexico, El Salvador and Spain. Answers cite each market's policy docs, personal data is redacted before the model, and card tools are tiered by sign-in. Live demo on free tiers, synthetic data only."
   # The live chat page, as GitHub stores it (with the trailing slash, so plans show no change).
   homepage_url = "${var.ui_origin}/"
   visibility   = "public" # portfolio repo; private would also switch off free CodeQL and secret scanning
