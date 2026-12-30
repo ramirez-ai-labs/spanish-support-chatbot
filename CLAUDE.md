@@ -97,7 +97,7 @@ Expected layout (create folders as milestones need them, not up front):
 
 ```text
 core/  adapters/{shared,gcp,azure,aws}/  apps/  ui/  indexing/  migrations/
-evals/  infra/terraform/  tests/{unit,contract,integration}/  docs/{roadmap.md,design.md,adr/,build-log.md,friction-log.md}
+evals/  infra/terraform/  tests/{unit,contract,integration}/  docs/{roadmap.md,design.md,threat-model.md,adr/,build-log.md,friction-log.md}
 .github/workflows/  docker-compose.yml  pyproject.toml   # extras: [gcp], [azure], [aws]
 ```
 
@@ -124,6 +124,8 @@ evals/  infra/terraform/  tests/{unit,contract,integration}/  docs/{roadmap.md,d
 - Secrets come from the cloud secret store, never from code or committed files. Keep `.env.example`
   current; never commit `.env`.
 - Never weaken or skip a security check (scanners, branch protection, eval gate) for convenience.
+- Keep `docs/threat-model.md` current: a new trust boundary, tool, adapter or cloud adds its rows,
+  each with its control and the test that proves it. A control without a test is marked 🟡, not ✅.
 
 ## Cost and observability
 

@@ -111,11 +111,15 @@ New here? In this order:
    numbers measured along the way.
 3. **[Architecture decisions](docs/adr/README.md):** each major choice, its alternatives and
    its cost.
-4. **[Friction log](docs/friction-log.md):** what went wrong, why, and the rule it left behind.
-5. **[Design, §8](docs/design.md#8-cost-and-scale):** cost, free tiers, and build vs. buy against
+4. **[Threat model](docs/threat-model.md):** each threat across each trust boundary, the control
+   that answers it and the test that proves it, mapped to the OWASP Top 10 for LLM apps, with the
+   risks still open.
+5. **[Friction log](docs/friction-log.md):** what went wrong, why, and the rule it left behind.
+6. **[Design, §8](docs/design.md#8-cost-and-scale):** cost, free tiers, and build vs. buy against
    each cloud's managed services.
-6. **[Roadmap](docs/roadmap.md):** what's done and what's next, milestone by milestone.
+7. **[Roadmap](docs/roadmap.md):** what's done and what's next, milestone by milestone.
 
-For running the infrastructure yourself: [infra/BOOTSTRAP.md](infra/BOOTSTRAP.md).
+For running the infrastructure yourself: [infra/BOOTSTRAP.md](infra/BOOTSTRAP.md). To report a
+vulnerability: [SECURITY.md](SECURITY.md).
 
 Licensed under [Apache 2.0](LICENSE).
