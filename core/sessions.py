@@ -18,6 +18,12 @@ keeps records.
   would let anyone reading the store test guesses, and a 9-digit SSN doesn't take many.
 - **Deletion:** Firestore's TTL policies have no free usage, so saving a new session also deletes a
   few expired ones. Deleting more than are created keeps the store from growing, with no scheduler.
+- **Pending actions:** an action the model proposed waits here for the customer's button, for 5
+  minutes, bound to the session's owner. Taking one out is a version-checked save, so a
+  confirmation works once even if two arrive together (`core.actions`).
+- **Handoff signals:** counts and the last 3 question vectors, from redacted text, for the
+  handoff triggers (`core.handoff`); whether a person was offered, and the ticket if one was asked
+  for.
 """
 
 import hashlib
@@ -70,6 +76,19 @@ class Turn:
     answer: str
 
 
+@dataclass(frozen=True)
+class PendingAction:
+    """A proposed action waiting for the customer's button (ADR 0008). Its arguments are exactly
+    what will run, checked when it was proposed; the summary is the server's, never the model's."""
+
+    id: str  # 128 random bits, sent to the page with the summary
+    tool: str
+    arguments: dict[str, Any]
+    summary: str
+    target: str | None  # masked, for the audit log
+    expires_at: float
+
+
 @dataclass
 class Session:
     id: str
@@ -80,6 +99,11 @@ class Session:
     counters: dict[str, int] = field(default_factory=dict)  # entity type -> numbers given out
     turns: list[Turn] = field(default_factory=list)
     market: str | None = None  # the market it's about; None only in sessions stored before it
+    pending: list[PendingAction] = field(default_factory=list)  # actions awaiting confirmation
+    signals: dict[str, int] = field(default_factory=dict)  # handoff counters, and input tokens
+    question_vectors: list[list[float]] = field(default_factory=list)  # the last 3, rounded
+    handoff_offered: str | None = None  # the reason a person was offered, until one is asked for
+    handoff_reference: str | None = None  # the customer's handoff ticket, once asked for
     version: int = 0  # 0: not stored yet. The store raises it on each save
 
     def add_turn(self, question: Redacted, answer: str) -> None:
@@ -126,6 +150,22 @@ def from_record(record: Mapping[str, Any]) -> Session:
         counters=dict(record["counters"]),
         turns=[Turn(turn["question"], turn["answer"]) for turn in record["turns"]],
         market=record.get("market"),  # absent in sessions stored before markets were kept
+        pending=[
+            PendingAction(
+                id=p["id"],
+                tool=p["tool"],
+                arguments=dict(p["arguments"]),
+                summary=p["summary"],
+                target=p["target"],
+                expires_at=p["expires_at"],
+            )
+            for p in record.get("pending", [])  # absent in sessions stored before actions
+        ],
+        # The four below are absent in sessions stored before handoff.
+        signals=dict(record.get("signals", {})),
+        question_vectors=[list(v) for v in record.get("question_vectors", [])],
+        handoff_offered=record.get("handoff_offered"),
+        handoff_reference=record.get("handoff_reference"),
         version=record["version"],
     )
 
@@ -159,6 +199,16 @@ class Sessions:
             return self.start(caller, market)
         if session.market is None:
             session.market = market  # stored before markets were kept: it takes this one
+        return session
+
+    def find(self, caller: Caller, session_id: str) -> Session | None:
+        """The caller's own live session, or None: unknown, expired, malformed and someone else's
+        all look the same, so nobody learns whose a session is. Raises `SessionUnavailable`."""
+        if not _SESSION_ID.fullmatch(session_id):
+            return None
+        session = self._store.load(session_id, self._clock())
+        if session is None or session.sub is None or session.sub != caller.sub:
+            return None
         return session
 
     def numbering(self, session: Session) -> PlaceholderNumbers:

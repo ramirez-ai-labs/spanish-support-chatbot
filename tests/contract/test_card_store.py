@@ -78,3 +78,21 @@ def test_a_sub_is_matched_exactly_never_as_a_pattern(store: CardStore) -> None:
     # The sub is a bound parameter: wildcards and quotes are just characters.
     assert store.cards_of("test-sub-%") == []
     assert store.cards_of("' or '1'='1") == []
+
+
+def test_blocking_changes_only_the_owners_card(store: CardStore) -> None:
+    assert store.block(ALICE, "4417") == "blocked"
+
+    (card,) = [card for card in store.cards_of(ALICE) if card.last4 == "4417"]
+    assert card.status == "blocked"
+    assert [card.status for card in store.cards_of(BOB)] == ["active"]
+
+
+def test_blocking_a_blocked_card_says_so(store: CardStore) -> None:
+    assert store.block(ALICE, "0280") == "already_blocked"
+
+
+def test_another_owners_card_cannot_be_blocked_and_looks_missing(store: CardStore) -> None:
+    assert store.block(ALICE, "9999") == "not_found"
+    assert store.block("test-sub-%", "4417") == "not_found"
+    assert [card.status for card in store.cards_of(BOB)] == ["active"]

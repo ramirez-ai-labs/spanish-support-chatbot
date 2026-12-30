@@ -6,6 +6,7 @@
 - **Amended:** 2026-11-09: history goes to the model as separate turns; someone else's session starts a new one instead of being an error; a store that can't be reached costs the history, not the chat
 - **Amended:** 2026-11-10: a session is about one market, and a message for another starts a new one; a short follow-up is retrieved together with the previous question
 - **Amended:** 2026-12-09: a short follow-up is searched twice, with the previous question and alone, and the model gets the top k of each, since a topic switch lost its doc to the previous question
+- **Amended:** 2026-12-29: pending actions live in the session (its owner binding and version-checked saves make a confirmation single use), so the button sends the session ID with the decision; tickets store a topic from a fixed list and no free text; the action tools are gated by `ACTION_TOOLS`, off until MFA (#36); past the conversation's token cap the model isn't called again
 - **Amended:** 2026-11-24: the port yields one `ToolRequest` (calls plus the opaque turn) last, rather than bare `ToolCall`s, and takes the message's tool steps back
 - **Milestone:** M3 (#51)
 

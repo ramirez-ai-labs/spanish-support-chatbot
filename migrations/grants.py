@@ -2,8 +2,8 @@
 
 Also the pgvector version and the indexes on `chunks`, since 0004 adds HNSW only on 0.8.0+.
 
-For each app role (usage_writer, indexer, app_gcp): its attributes, its role memberships
-and its table privileges, schema-qualified outside `public`. An app role should show no
+For each app role (usage_writer, indexer, app_gcp, audit_writer): its attributes, its role
+memberships and its table privileges, schema-qualified outside `public`. An app role should show no
 attributes, no memberships, and only the grants its migrations gave it. Runs with the owner
 connection, like migrate.py:
 
@@ -17,7 +17,7 @@ import sys
 
 import psycopg
 
-APP_ROLES = ("usage_writer", "indexer", "app_gcp")
+APP_ROLES = ("usage_writer", "indexer", "app_gcp", "audit_writer")
 
 
 def main() -> int:

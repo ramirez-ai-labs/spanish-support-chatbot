@@ -15,6 +15,17 @@
 // reload starts a new conversation, as the empty page suggests. Signing out and changing market
 // forget it too: the API would start a new conversation anyway, since a session belongs to
 // whoever started it and to one market.
+//
+// Actions (ADR 0008): when the model proposes one, the answer ends with `event: confirm`, and the
+// page shows the server's summary with two buttons. Only a button confirms: typing «sí» doesn't.
+// Confirming needs a sign-in in the last 5 minutes (step-up). Without it, the API answers
+// `step_up_required` and the page emails a fresh sign-in link; the link usually opens in a new tab,
+// so the pending action (its ID and conversation, never a token) waits in localStorage for up to 5
+// minutes, and the tab that completes the sign-in shows the same buttons again.
+//
+// Handoff: an answer can end with `event: handoff`, offering a person. Signed in, the button puts
+// the conversation in the staff queue (POST /v1/handoffs) and shows the ticket's reference;
+// anonymous visitors are asked to sign in first, since a ticket needs someone to reply to.
 "use strict";
 
 const config = window.CHAT_CONFIG;
@@ -43,6 +54,13 @@ const ERRORS = {
   invalid_token: "Tu sesión expiró. Inicia sesión de nuevo o continúa sin sesión.",
   content_blocked:
     "No puedo ayudar con ese tipo de contenido. Puedo ayudarte con tus tarjetas, cuentas, pagos y otros temas del banco.",
+  sign_in_required: "Inicia sesión para continuar.",
+  action_not_found: "Esa acción ya no está disponible. Pídela de nuevo si la necesitas.",
+  action_expired: "La confirmación expiró. Pídela de nuevo si la necesitas.",
+  actions_unavailable: "No podemos hacer cambios en tu cuenta ahora. Inténtalo en un momento.",
+  audit_unavailable: "No pudimos registrar tu confirmación, así que no hicimos ningún cambio. Inténtalo en un momento.",
+  handoff_not_offered: "Escribe tu consulta y, si hace falta, te ofreceré hablar con una persona.",
+  handoff_unavailable: "No pudimos comunicarte con una persona ahora. Inténtalo en un momento.",
 };
 
 let conversationId = null; // the API's session ID for this conversation, once it sends one
@@ -227,6 +245,7 @@ async function completeSignInFromLink() {
     });
     localStorage.removeItem(PENDING_EMAIL);
     renderAccount("Listo: iniciaste sesión.");
+    resumePendingAction();
   } catch (err) {
     renderAccount(err.message);
   }
@@ -292,6 +311,152 @@ function setUpSignIn() {
   });
   document.getElementById("sign-out").addEventListener("click", () => signOut("Cerraste sesión."));
   completeSignInFromLink();
+}
+
+// --- actions --------------------------------------------------------------------------------------
+
+const PENDING_ACTION = "chat.pendingAction"; // localStorage: { actionId, sessionId, summary, at }
+const PENDING_ACTION_MS = 5 * 60_000; // as long as the API keeps the proposal
+
+// The server's summary with its two buttons, under the answer that proposed it.
+function addConfirm(el, actionId, summary) {
+  const box = document.createElement("div");
+  box.className = "confirm";
+  const yes = document.createElement("button");
+  yes.type = "button";
+  yes.textContent = "Confirmar";
+  const no = document.createElement("button");
+  no.type = "button";
+  no.className = "secondary";
+  no.textContent = "Cancelar";
+  const note = document.createElement("p");
+  note.className = "note";
+  note.setAttribute("role", "status");
+  box.append(yes, no, note);
+  el.append(box);
+  const sessionId = conversationId;
+  const press = async (decision) => {
+    yes.disabled = no.disabled = true;
+    note.textContent = "";
+    try {
+      const done = await decide(actionId, sessionId, decision);
+      box.remove();
+      localStorage.removeItem(PENDING_ACTION);
+      addMessage("bot", done.message);
+    } catch (err) {
+      if (err.code === "step_up_required") {
+        note.textContent = await stepUp(actionId, sessionId, summary);
+        yes.disabled = no.disabled = false;
+        return;
+      }
+      note.textContent = err.message;
+      const retry = err.code === "actions_unavailable" || err.code === "audit_unavailable" || !err.code;
+      yes.disabled = no.disabled = !retry; // a used or expired action can't be pressed again
+    }
+  };
+  yes.addEventListener("click", () => press("confirm"));
+  no.addEventListener("click", () => press("decline"));
+}
+
+async function decide(actionId, sessionId, decision) {
+  const token = await freshTurnstileToken();
+  if (!token) throw Object.assign(new Error(ERRORS.turnstile_required), { code: "turnstile_required" });
+  const headers = { "Content-Type": "application/json", "CF-Turnstile-Response": token };
+  const idToken = await currentIdToken();
+  if (idToken) headers.Authorization = `Bearer ${idToken}`;
+  const response = await fetch(`${config.apiUrl}/v1/actions/${encodeURIComponent(actionId)}`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ session_id: sessionId, decision }),
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    if (response.status === 401 && body.error === "invalid_token") signOut(ERRORS.invalid_token);
+    throw Object.assign(new Error(ERRORS[body.error] || `Error ${response.status}.`), { code: body.error });
+  }
+  return body;
+}
+
+// Step-up: a fresh sign-in by email link, to the address already signed in.
+async function stepUp(actionId, sessionId, summary) {
+  const session = loadSession();
+  if (!session) return ERRORS.sign_in_required;
+  try {
+    await sendSignInLink(session.email);
+  } catch (err) {
+    return err.message;
+  }
+  localStorage.setItem(PENDING_EMAIL, session.email);
+  localStorage.setItem(PENDING_ACTION, JSON.stringify({ actionId, sessionId, summary, at: Date.now() }));
+  return `Por seguridad, confirma que eres tú: te enviamos un enlace a ${session.email}. Ábrelo en este navegador y vuelve a pulsar «Confirmar».`;
+}
+
+// After a step-up sign-in, possibly in a new tab: the same conversation and the same buttons.
+function resumePendingAction() {
+  let pending = null;
+  try {
+    pending = JSON.parse(localStorage.getItem(PENDING_ACTION) || "null");
+  } catch {
+    pending = null;
+  }
+  localStorage.removeItem(PENDING_ACTION);
+  if (!pending || Date.now() - pending.at > PENDING_ACTION_MS) return;
+  conversationId = pending.sessionId;
+  const el = addMessage("bot", pending.summary);
+  addConfirm(el, pending.actionId, pending.summary);
+}
+
+// --- handoff --------------------------------------------------------------------------------------
+
+function addHandoff(el) {
+  const box = document.createElement("div");
+  box.className = "confirm";
+  const note = document.createElement("p");
+  note.className = "note";
+  note.setAttribute("role", "status");
+  if (!loadSession()) {
+    note.textContent = "Para que una persona te atienda, inicia sesión arriba y vuelve a pedirlo.";
+    box.append(note);
+    el.append(box);
+    return;
+  }
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = "Hablar con una persona";
+  box.append(button, note);
+  el.append(box);
+  const sessionId = conversationId;
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    note.textContent = "";
+    try {
+      const reference = await requestHandoff(sessionId);
+      button.remove();
+      note.textContent = `Listo: una persona revisará tu conversación (${reference}) y te responderá.`;
+    } catch (err) {
+      note.textContent = err.message;
+      button.disabled = false;
+    }
+  });
+}
+
+async function requestHandoff(sessionId) {
+  const token = await freshTurnstileToken();
+  if (!token) throw new Error(ERRORS.turnstile_required);
+  const headers = { "Content-Type": "application/json", "CF-Turnstile-Response": token };
+  const idToken = await currentIdToken();
+  if (idToken) headers.Authorization = `Bearer ${idToken}`;
+  const response = await fetch(`${config.apiUrl}/v1/handoffs`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ session_id: sessionId }),
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    if (response.status === 401 && body.error === "invalid_token") signOut(ERRORS.invalid_token);
+    throw new Error(ERRORS[body.error] || `Error ${response.status}.`);
+  }
+  return body.reference;
 }
 
 // The browser starts the trace, so Cloud Trace links this request from the page to the model.
@@ -406,7 +571,9 @@ async function send(message) {
 }
 
 // Parses the API's server-sent events: `event: session` and `event: sources` first, then
-// `data: {"delta": "..."}`, then `event: done` or `event: error` with `data: {"error": "..."}`.
+// `data: {"delta": "..."}`, then `event: confirm` if an action was proposed or `event: handoff` if a
+// person is offered, then `event: done` or
+// `event: error` with `data: {"error": "..."}`.
 // Returns when the first word arrived.
 async function readStream(response, reply) {
   const reader = response.body.getReader();
@@ -432,6 +599,8 @@ async function readStream(response, reply) {
       if (event === "error") throw new Error(ERRORS[payload.error] || "Error.");
       if (event === "session" && payload.session_id) conversationId = payload.session_id;
       if (event === "sources") addSources(reply, payload.sources || []);
+      if (event === "confirm" && payload.action_id) addConfirm(reply, payload.action_id, payload.summary);
+      if (event === "handoff") addHandoff(reply);
       if (event === "message" && payload.delta) {
         firstWordAt ??= performance.now();
         text += payload.delta;
