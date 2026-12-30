@@ -6,6 +6,20 @@ the rule it left behind, most of which now live in CLAUDE.md, a script or a test
 No entry contains a secret's value; where a credential was exposed, it was rotated and the old
 one confirmed dead.
 
+## M5 · Hardening
+
+**One busy moment at Gemini ended an answer, and the page left the visitor stuck** ([#181])
+- **What:** a question on the live page got «El asistente no está disponible ahora». The trace's log
+  line was `llm_error type=ServerError code=503`, the only model error in 30 days. Asking again a
+  moment later worked.
+- **Why:** the free tier answers 503 when it's busy, with no uptime promise. The adapter had a
+  timeout but no retry, so one 503 became `model_unavailable`. The page had already cleared the
+  box, so trying again meant typing the question again.
+- **Fix:** the adapter retries a 503 or 429 once, after 1 s, only while nothing has reached the
+  visitor. If that fails too, the page shows «Reintentar», which sends the same question.
+- **Rule:** a call to a service with no SLA gets one retry where it's safe, and an error the visitor
+  can't fix offers the next step instead of a dead end.
+
 ## M3 · Guardrails, agent, access
 
 **Hugging Face's CDN served empty files, and two deploys stopped at the image build** ([#156])
@@ -278,3 +292,4 @@ one confirmed dead.
 [#153]: https://github.com/ramirez-ai-labs/spanish-support-chatbot/pull/153
 [#155]: https://github.com/ramirez-ai-labs/spanish-support-chatbot/pull/155
 [#156]: https://github.com/ramirez-ai-labs/spanish-support-chatbot/pull/156
+[#181]: https://github.com/ramirez-ai-labs/spanish-support-chatbot/pull/181

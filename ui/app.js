@@ -64,7 +64,18 @@ const ERRORS = {
   handoff_unavailable: "No pudimos comunicarte con una persona ahora. Inténtalo en un momento.",
 };
 
+// Failures of a moment, on the server's side. A failed answer is never saved to the conversation, so
+// the same question can simply be sent again.
+const RETRYABLE = new Set([
+  "model_unavailable",
+  "knowledge_unavailable",
+  "guardrails_unavailable",
+  "turnstile_unavailable",
+  "auth_unavailable",
+]);
+
 let conversationId = null; // the API's session ID for this conversation, once it sends one
+let retryBox = null; // the last failed answer's "Reintentar", until another message is sent
 let widgetId = null;
 let pendingToken = null; // { resolve } while a Turnstile challenge runs for the next send
 let tokenQueue = Promise.resolve(); // one challenge at a time: chat and sign-in share the widget
@@ -518,7 +529,27 @@ function addTraceId(el, traceId, timing) {
   el.append(span);
 }
 
+// Asks the failed question again in place: the failed pair goes, and send() adds it back.
+function addRetry(reply, asked, message) {
+  const box = document.createElement("div");
+  box.className = "confirm";
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = "Reintentar";
+  box.append(button);
+  reply.append(box);
+  retryBox = box;
+  button.addEventListener("click", () => {
+    if (sendButton.disabled) return; // another message is on its way
+    asked.remove();
+    reply.remove();
+    send(message);
+  });
+}
+
 async function send(message) {
+  retryBox?.remove(); // a newer message: re-asking an older one would be out of order
+  retryBox = null;
   const market = marketSelect.value;
   if (!market) {
     statusLine.textContent = marketSelect.disabled ? ERRORS.markets_unavailable : ERRORS.market_required;
@@ -536,7 +567,7 @@ async function send(message) {
     sendButton.disabled = false;
     return;
   }
-  addMessage("you", message);
+  const asked = addMessage("you", message);
   const reply = addMessage("bot", "…");
   const trace = newTraceparent();
 
@@ -558,7 +589,7 @@ async function send(message) {
     if (!response.ok) {
       const body = await response.json().catch(() => ({}));
       if (response.status === 401) signOut(ERRORS.invalid_token);
-      throw new Error(ERRORS[body.error] || `Error ${response.status}.`);
+      throw Object.assign(new Error(ERRORS[body.error] || `Error ${response.status}.`), { code: body.error });
     }
     const firstWordAt = await readStream(response, reply);
     if (firstWordAt !== null) timing.firstWord = firstWordAt - sent;
@@ -566,6 +597,7 @@ async function send(message) {
     reply.querySelector(".sources")?.remove(); // the answer didn't happen, so neither did its sources
     setText(reply, err instanceof Error ? err.message : String(err));
     reply.classList.add("error");
+    if (RETRYABLE.has(err?.code)) addRetry(reply, asked, message);
   } finally {
     addTraceId(reply, trace.traceId, timing);
     sendButton.disabled = false;
@@ -598,7 +630,7 @@ async function readStream(response, reply) {
         else if (line.startsWith("data: ")) data += line.slice(6);
       }
       const payload = data ? JSON.parse(data) : {};
-      if (event === "error") throw new Error(ERRORS[payload.error] || "Error.");
+      if (event === "error") throw Object.assign(new Error(ERRORS[payload.error] || "Error."), { code: payload.error });
       if (event === "session" && payload.session_id) conversationId = payload.session_id;
       if (event === "sources") addSources(reply, payload.sources || []);
       if (event === "confirm" && payload.action_id) addConfirm(reply, payload.action_id, payload.summary);
