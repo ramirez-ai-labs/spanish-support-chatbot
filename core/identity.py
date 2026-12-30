@@ -45,12 +45,16 @@ class InvalidToken(Exception):
 class VerifiedToken:
     sub: str  # the identity provider's stable user ID
     auth_time: int  # Unix seconds of the user's last actual sign-in
+    # A custom claim set by a script, never self-service: may read the handoff queue (ADR 0008).
+    staff: bool = False
 
 
 @dataclass(frozen=True)
 class Caller:
     tier: Tier
     sub: str | None = None
+    auth_time: int | None = None  # from the token; None when anonymous. Recorded in the audit log
+    staff: bool = False
 
 
 ANONYMOUS = Caller(Tier.ANONYMOUS)
@@ -59,4 +63,4 @@ ANONYMOUS = Caller(Tier.ANONYMOUS)
 def caller_for(token: VerifiedToken, now: float) -> Caller:
     signed_in_for = now - token.auth_time
     tier = Tier.STEP_UP if signed_in_for <= STEP_UP_WINDOW_SECONDS else Tier.SIGNED_IN
-    return Caller(tier, token.sub)
+    return Caller(tier, token.sub, token.auth_time, token.staff)

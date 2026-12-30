@@ -150,12 +150,28 @@ def test_a_tool_that_was_not_offered_never_runs() -> None:
         ran.append("block_card")
         return {"status": "blocked"}
 
-    # Signed in, so block_card (an action) isn't offered; the model asks for it anyway.
-    llm = ScriptedLLM([[ToolCall("block_card", {"last4": "4417"})]])
+    # transfer_money isn't one of the provider's tools; the model asks for it anyway.
+    llm = ScriptedLLM([[ToolCall("transfer_money", {"amount": "100"})]])
     answer(ChatService(llm, tools=card_tools(Tool(BLOCK_CARD, block))), CARD_QUESTION, ALICE)
 
     assert ran == []
     assert llm.calls[-1][1][0].results == ({"error": "unknown_tool"},)
+
+
+def test_an_action_offered_without_step_up_still_never_runs_from_the_loop() -> None:
+    ran: list[str] = []
+
+    async def block(caller: Caller, arguments: Mapping[str, Any]) -> Mapping[str, Any]:
+        ran.append("block_card")
+        return {"status": "blocked"}
+
+    # Signed in, so block_card is offered (ADR 0008: the model may propose it) but can't run.
+    llm = ScriptedLLM([[ToolCall("block_card", {"last4": "4417"})]])
+    answer(ChatService(llm, tools=card_tools(Tool(BLOCK_CARD, block))), CARD_QUESTION, ALICE)
+
+    assert ran == []
+    assert llm.calls[0][0] == 2  # both tools offered
+    assert llm.calls[-1][1][0].results == ({"error": "step_up_required"},)
 
 
 def test_an_action_never_runs_from_the_loop_even_with_step_up() -> None:

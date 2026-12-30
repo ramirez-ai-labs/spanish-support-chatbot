@@ -5,8 +5,13 @@ A tool's kind sets its tier, so the rule can't be misconfigured per tool:
 - action tools (e.g. block card) need step-up and the user's explicit confirmation
 - anonymous callers get no tools at all: policy answers only
 
+Being offered a tool isn't permission to run it (ADR 0008). Every signed-in caller is offered the
+action tools, so the model can propose an action and the customer can reach step-up to confirm it;
+`check_allowed` checks the tier itself where a tool runs, so an action still needs step-up and a
+confirmation the model can't give (`core.actions`).
+
 Tools receive the caller's `sub` to check ownership, never a token. Results are masked data only
-(e.g. "card ending 4417"); audit records for actions arrive with the first action tool in M3.
+(e.g. "card ending 4417"), and every action's state changes go to the audit log.
 """
 
 from collections.abc import Mapping
@@ -71,6 +76,20 @@ class ToolStep:
             raise ValueError("A tool step needs exactly one result per call")
 
 
+@dataclass(frozen=True)
+class Proposal:
+    """What an action tool makes of the model's call, before anything runs (`core.actions`).
+
+    The summary is the server's own words for what the button confirms, never the model's. The
+    arguments are exactly what will run, checked and normalized. The target is masked, for the
+    audit log («*4417»).
+    """
+
+    summary: str
+    arguments: Mapping[str, Any]
+    target: str | None = None
+
+
 class ToolError(Exception):
     """A tool call that did not run. `reason` is a short code, safe to log and to show the model."""
 
@@ -89,14 +108,19 @@ class ToolDenied(ToolError):
 
 
 def visible_to(spec: ToolSpec, caller: Caller) -> bool:
-    return caller.tier is not Tier.ANONYMOUS and tier_allows(caller.tier, spec.tier)
+    """Whether the model may be shown this tool: every tool for a signed-in caller, none otherwise.
+
+    Actions too, without step-up: a proposal is all the model can make of one (ADR 0008).
+    """
+    return caller.tier is not Tier.ANONYMOUS
 
 
 def check_allowed(spec: ToolSpec, caller: Caller, confirmed: bool) -> None:
-    """Raises ToolDenied unless this caller may run this tool now."""
-    if not visible_to(spec, caller):
-        raise ToolDenied(
-            "step_up_required" if caller.tier is Tier.SIGNED_IN else "sign_in_required"
-        )
+    """Raises ToolDenied unless this caller may run this tool now: the tier is checked here, not
+    by what was offered."""
+    if caller.tier is Tier.ANONYMOUS or caller.sub is None:
+        raise ToolDenied("sign_in_required")
+    if not tier_allows(caller.tier, spec.tier):
+        raise ToolDenied("step_up_required")
     if spec.action and not confirmed:
         raise ToolDenied("confirmation_required")

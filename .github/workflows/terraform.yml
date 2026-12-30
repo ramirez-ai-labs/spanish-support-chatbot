@@ -281,6 +281,13 @@ jobs:
             echo "::error::A sign-in link request without a Turnstile token was not refused with 403."
             exit 1
           fi
+          # The staff queue is wired up (HANDOFF_QUEUE) and closed to anyone without the staff claim:
+          # a missing queue would be 503 handoff_unavailable.
+          queue="$(curl -s --max-time 10 -w ' %{http_code}' "$url/v1/handoffs")"
+          if [ "$queue" != '{"error":"staff_only"} 403' ]; then
+            echo "::error::The handoff queue was not refused with 403 staff_only to an anonymous caller."
+            exit 1
+          fi
           # An unknown market is refused before anything streams.
           market="$(curl -s --max-time 10 -w ' %{http_code}' -H 'Content-Type: application/json' \
             -H "X-Deploy-Probe: $PROBE" -d '{"message": "hola", "market": "XX"}' "$url/v1/chat")"
@@ -349,7 +356,7 @@ jobs:
             echo "::error::The follow-up started a new conversation, or didn't finish: the first turn wasn't saved. The session_save_error or session_unavailable line in the Cloud Run logs has the error type."
             exit 1
           fi
-          echo "Smoke test passed: /health ok, forged token, missing bot checks (chat, sign-in link) and an unknown market refused, the same question as US and MX answered with each market's own sources, and a follow-up continued its conversation from Firestore" >> "$GITHUB_STEP_SUMMARY"
+          echo "Smoke test passed: /health ok, forged token, missing bot checks (chat, sign-in link), the staff queue to a customer and an unknown market refused, the same question as US and MX answered with each market's own sources, and a follow-up continued its conversation from Firestore" >> "$GITHUB_STEP_SUMMARY"
       - name: Prune old API images (keep the live one and the rollback; the registry is free to 0.5 GB)
         env:
           PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}

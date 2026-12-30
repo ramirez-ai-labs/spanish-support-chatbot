@@ -1,8 +1,13 @@
-"""The customer's cards and the read-only `check_card_status` tool (ADR 0008).
+"""The customer's cards: the `check_card_status` tool and the `block_card` action (ADR 0008).
 
 Cards are synthetic and stored by their last 4 digits only (migration 0005), so a full number
 can't reach the model or the page. Ownership is the caller's verified `sub`: the store returns only
 that owner's cards, so another customer's card is simply not found, and nothing says it exists.
+
+`block_card` is an action: the model's call becomes a proposal the customer confirms with a button
+after step-up (`core.actions`). It's checked twice: when proposed, against the cards
+`check_card_status` already shows this caller, and when it runs, by the database function, which
+only ever changes the caller's own card (migration 0006).
 """
 
 import asyncio
@@ -13,7 +18,7 @@ from datetime import date
 from typing import TYPE_CHECKING, Any
 
 from core.identity import Caller
-from core.tools import ToolDenied, ToolSpec
+from core.tools import Proposal, ToolDenied, ToolError, ToolSpec
 
 if TYPE_CHECKING:  # core.ports imports core.tools; this module only needs the type
     from core.ports import CardStore
@@ -47,7 +52,31 @@ CHECK_CARD_STATUS = ToolSpec(
     },
 )
 
+BLOCK_CARD = ToolSpec(
+    name="block_card",
+    # Shown to the model: a fixed string, never customer data.
+    description=(
+        "Propone bloquear una tarjeta del cliente que ha iniciado sesión, por ejemplo si la perdió "
+        "o se la robaron. No la bloquea: el cliente lo confirma con un botón y puede que tenga que "
+        "iniciar sesión de nuevo. Necesita los últimos 4 dígitos de la tarjeta; si el cliente no "
+        "los dio, consulta antes sus tarjetas o pregúntale cuál es. Nunca digas que ya está "
+        "bloqueada."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "last4": {
+                "type": "string",
+                "description": "Los últimos 4 dígitos de la tarjeta que se va a bloquear.",
+            }
+        },
+        "required": ["last4"],
+    },
+    action=True,
+)
+
 LAST4 = re.compile(r"[0-9]{4}")
+KIND_ES = {"debit": "débito", "credit": "crédito"}
 
 
 def masked(card: Card, today: date) -> dict[str, Any]:
@@ -79,5 +108,69 @@ def check_card_status(
                 return {"error": "card_not_found"}
         now = today()
         return {"cards": [masked(card, now) for card in cards]}
+
+    return handler
+
+
+def _last4(arguments: Mapping[str, Any]) -> str:
+    last4 = arguments.get("last4")
+    if not (isinstance(last4, str) and LAST4.fullmatch(last4)):
+        raise ToolError("invalid_last4")  # the model's argument, not trusted
+    return last4
+
+
+class BlockCard:
+    """`block_card`'s proposal and its message; the handler below runs it."""
+
+    spec = BLOCK_CARD
+
+    def __init__(self, store: "CardStore") -> None:
+        self._store = store
+
+    async def propose(
+        self, caller: Caller, arguments: Mapping[str, Any], market: str | None
+    ) -> Proposal:
+        if caller.sub is None:
+            raise ToolDenied("sign_in_required")
+        last4 = _last4(arguments)
+        cards = await asyncio.to_thread(self._store.cards_of, caller.sub)
+        card = next((card for card in cards if card.last4 == last4), None)
+        if card is None:
+            raise ToolError("card_not_found")  # another customer's card looks the same
+        if card.status == "blocked":
+            raise ToolError("card_already_blocked")
+        kind = KIND_ES.get(card.kind, "")
+        return Proposal(
+            summary=(
+                f"¿Bloquear tu tarjeta de {kind} terminada en {last4}? Dejará de funcionar de "
+                "inmediato y no podrás desbloquearla desde aquí."
+            ),
+            arguments={"last4": last4},
+            target=f"*{last4}",
+        )
+
+    def done_message(self, result: Mapping[str, Any]) -> str:
+        last4 = result.get("ending", "")
+        if result.get("already_blocked"):
+            return f"Tu tarjeta terminada en {last4} ya estaba bloqueada."
+        return (
+            f"Listo: bloqueé tu tarjeta terminada en {last4}. Si necesitas una nueva, puedo abrir "
+            "un ticket de soporte."
+        )
+
+
+def block_card(
+    store: "CardStore",
+) -> Callable[[Caller, Mapping[str, Any]], Awaitable[Mapping[str, Any]]]:
+    """The action's handler. Runs only confirmed and with step-up (`check_allowed`)."""
+
+    async def handler(caller: Caller, arguments: Mapping[str, Any]) -> Mapping[str, Any]:
+        if caller.sub is None:
+            raise ToolDenied("sign_in_required")
+        last4 = _last4(arguments)
+        outcome = await asyncio.to_thread(store.block, caller.sub, last4)
+        if outcome == "not_found":
+            return {"error": "card_not_found"}
+        return {"ending": last4, "status": "blocked", "already_blocked": outcome != "blocked"}
 
     return handler

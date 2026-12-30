@@ -350,6 +350,18 @@ resource "google_cloud_run_v2_service" "api" {
         value = "neon"
       }
       env {
+        # block_card and open_ticket: proposed by the model, confirmed by the customer's button
+        # after step-up, every step audited (migration 0006, ADR 0008). Off until MFA is on every
+        # account that can approve a deploy (#36) and audit_writer's password is set.
+        name  = "ACTION_TOOLS"
+        value = var.action_tools ? "on" : "off"
+      }
+      env {
+        # Insert-only audit_writer, from NEON_API_URLS: only read when the action tools are on
+        name  = "AUDIT_LOG"
+        value = var.action_tools ? "neon" : "none"
+      }
+      env {
         # Drops only clear noise: off-topic questions score up to 0.874 and some correct matches
         # 0.851, so the prompt's rule says "I don't know", not this (#86, build log)
         name  = "RETRIEVAL_MIN_SCORE"
@@ -372,7 +384,7 @@ resource "google_cloud_run_v2_service" "api" {
         value = "tf-apply@${var.project_id}.iam.gserviceaccount.com"
       }
       env {
-        name = "NEON_API_URLS" # JSON by role: usage_writer and app_gcp (ADR 0006)
+        name = "NEON_API_URLS" # JSON by role: usage_writer, app_gcp, audit_writer (ADR 0006)
         value_source {
           secret_key_ref {
             secret  = google_secret_manager_secret.neon_api_urls.secret_id
@@ -383,6 +395,12 @@ resource "google_cloud_run_v2_service" "api" {
       env {
         # Conversation sessions in this project's (default) Firestore database (ADR 0008)
         name  = "SESSION_STORE"
+        value = "firestore"
+      }
+      env {
+        # The staff queue for human handoff, in the same database (ADR 0008). Also turns on the
+        # handoff triggers. No new IAM: the runtime account's datastore.user covers it.
+        name  = "HANDOFF_QUEUE"
         value = "firestore"
       }
       env {
