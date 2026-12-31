@@ -31,6 +31,11 @@ answer. M4, the eval gate in CI, is next. M3 added:
   with a button after step-up (a sign-in in the last 5 minutes), and every step is an
   append-only audit row. Live since MFA went on every account that can approve a deploy (#36)
 
+![Signing in by email link, then a policy answer for El Salvador with its four sources and the trace line](docs/media/sign-in-and-sources.gif)
+
+*Sign-in by email link, then an answer from El Salvador's policy with its sources. The account
+card is blurred.*
+
 Try it at https://spanish-support-chatbot.pages.dev:
 - **Behind the page:** the chat page on Cloudflare Pages calls the API on Cloud Run.
 - **Deploys:** both are deployed from CI after an approval.

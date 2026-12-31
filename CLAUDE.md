@@ -117,6 +117,9 @@ evals/  infra/terraform/  tests/{unit,contract,integration}/  docs/{roadmap.md,d
   Use placeholders like `<demo-project-id>`; real values live in `.env`, gitignored `*.tfvars` or
   GitHub Actions **secrets**. Never Actions variables: Actions logs are public and GitHub masks only
   secrets.
+- **Screenshots and clips are public too.** Before committing demo media (`docs/media/`), crop the
+  browser chrome (profile picture, other tabs) and blur every email address and account detail;
+  check a frame from each state. Keep GIFs small (under ~3 MB); host long videos outside git.
 - **Never create secret values through Terraform**: state is readable by the plan account and
   stored in a bucket. Terraform creates the secret container; the value is added by hand or by CI.
 - Infra changes from CI apply only in the approval-gated `prod` GitHub environment on `main`;
