@@ -8,19 +8,22 @@ one confirmed dead.
 
 ## M5 · Hardening
 
-**The bot told a signed-out visitor to press a button that wasn't there** ([#186])
-- **What:** recording the block-card demo while still signed out, «Bloquea mi tarjeta terminada en
-  0280» got «confirma la acción utilizando el botón correspondiente», in El Salvador and again in
-  the US. No button appeared: an anonymous caller is offered no tools, so nothing was proposed and
-  nothing could be blocked.
+**The bot promised confirm buttons that never came** ([#186])
+- **What:** recording the block-card demo, «Bloquea mi tarjeta terminada en 0280» got «confirma la
+  acción utilizando el botón correspondiente» three ways, and no button appeared any time:
+  signed out (in El Salvador and the US); signed in, asking again after one block in the same
+  conversation; and for «unblock my card 0280», which got a block's wording. The logs showed no
+  tool call in any of them, so nothing was proposed and nothing could change.
 - **Why:** the system prompt said to use the action tool «si la tienes: el cliente lo confirmará
-  con un botón», with no line for when it doesn't. The card-status line already had one («pídele
-  que inicie sesión»). The model filled the gap with the button.
-- **Fix:** one sentence: without the tool, mention no button, ask the customer to sign in, and give
-  the sources' own steps meanwhile, so a lost card still gets the app and phone steps. A live
-  contract test (`-m integration`) sends that request with no tools and checks the answer.
-- **Rule:** every capability the prompt describes has a line for the caller who doesn't have it.
-  The tier decides the tools; the prompt must not promise what the tier withholds.
+  con un botón». It had no line for a caller without the tool, didn't say the button only comes
+  from calling the tool, and never said unblocking isn't possible here (by design: a stolen
+  session must not re-enable a stolen card). The model filled each gap by describing the button.
+- **Fix:** the prompt now says: call the tool every time the customer asks, even if it was used
+  earlier; never mention the button without calling it; without the tool, ask the customer to
+  sign in and give the sources' steps; and unblocking isn't possible from the chat, so say so and
+  give the sources' steps. Three live contract tests (`-m integration`) replay the three cases.
+- **Rule:** every capability the prompt describes has a line for the caller who doesn't have it,
+  and anything the UI shows only on a tool call is never described without the call.
 
 **One busy moment at Gemini ended an answer, and the page left the visitor stuck** ([#181])
 - **What:** a question on the live page got «El asistente no está disponible ahora». The trace's log
