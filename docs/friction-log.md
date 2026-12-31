@@ -8,6 +8,23 @@ one confirmed dead.
 
 ## M5 · Hardening
 
+**The bot promised confirm buttons that never came** ([#186])
+- **What:** recording the block-card demo, «Bloquea mi tarjeta terminada en 0280» got «confirma la
+  acción utilizando el botón correspondiente» three ways, and no button appeared any time:
+  signed out (in El Salvador and the US); signed in, asking again after one block in the same
+  conversation; and for «unblock my card 0280», which got a block's wording. The logs showed no
+  tool call in any of them, so nothing was proposed and nothing could change.
+- **Why:** the system prompt said to use the action tool «si la tienes: el cliente lo confirmará
+  con un botón». It had no line for a caller without the tool, didn't say the button only comes
+  from calling the tool, and never said unblocking isn't possible here (by design: a stolen
+  session must not re-enable a stolen card). The model filled each gap by describing the button.
+- **Fix:** the prompt now says: call the tool every time the customer asks, even if it was used
+  earlier; never mention the button without calling it; without the tool, ask the customer to
+  sign in and give the sources' steps; and unblocking isn't possible from the chat, so say so and
+  give the sources' steps. Three live contract tests (`-m integration`) replay the three cases.
+- **Rule:** every capability the prompt describes has a line for the caller who doesn't have it,
+  and anything the UI shows only on a tool call is never described without the call.
+
 **One busy moment at Gemini ended an answer, and the page left the visitor stuck** ([#181])
 - **What:** a question on the live page got «El asistente no está disponible ahora». The trace's log
   line was `llm_error type=ServerError code=503`, the only model error in 30 days. Asking again a
@@ -293,3 +310,4 @@ one confirmed dead.
 [#155]: https://github.com/ramirez-ai-labs/spanish-support-chatbot/pull/155
 [#156]: https://github.com/ramirez-ai-labs/spanish-support-chatbot/pull/156
 [#181]: https://github.com/ramirez-ai-labs/spanish-support-chatbot/pull/181
+[#186]: https://github.com/ramirez-ai-labs/spanish-support-chatbot/pull/186

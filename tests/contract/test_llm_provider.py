@@ -14,8 +14,10 @@ import pytest
 
 from adapters.shared.gemini import DEFAULT_MODEL, GeminiLLM
 from adapters.shared.mock_llm import MOCK_BLOCK, MockLLM
-from core.chat import SYSTEM_PROMPT
+from core.cards import BLOCK_CARD
+from core.chat import SYSTEM_PROMPT, user_message
 from core.ports import LLMProvider
+from core.retrieval import RetrievedChunk
 from core.safety import ContentBlocked
 from core.sessions import Turn
 from core.tools import ToolCall, ToolRequest, ToolSpec, ToolStep
@@ -110,6 +112,80 @@ def test_takes_earlier_turns_as_history(llm: LLMProvider) -> None:
 
     assert "".join(chunks).strip()
     assert with_history.input_tokens > alone.input_tokens  # the earlier turn was sent
+
+
+# The US block-card section, as retrieval sends it, for the live action-wording tests below.
+BLOCK_SOURCE = RetrievedChunk(
+    doc_id="us-bloqueo-tarjeta",
+    market="US",
+    title="Bloquear tu tarjeta de débito si se pierde o te la roban (Estados Unidos)",
+    heading_path=("Bloqueo inmediato",),
+    content=(
+        'En la app, entra a Tarjetas y elige "Bloquear tarjeta". El bloqueo es inmediato y '
+        "puedes desbloquearla si la encuentras. También puedes pedirlo en este chat o llamando "
+        "al número que aparece en el reverso de tu tarjeta y en la app."
+    ),
+    score=0.9,
+)
+# A block already proposed and confirmed earlier in the conversation, as on the live page.
+BLOCKED_BEFORE = [
+    Turn(
+        "Bloquea mi tarjeta terminada en 0280",
+        "Listo: bloqueé tu tarjeta terminada en 0280. Si necesitas una nueva, puedo abrir un "
+        "ticket de soporte.",
+    )
+]
+
+
+def no_button(answer: str) -> bool:
+    return "botón" not in answer and "boton" not in answer
+
+
+def gives_source_steps(answer: str) -> bool:
+    return "app" in answer or "reverso" in answer
+
+
+@pytest.mark.integration
+def test_gemini_promises_no_button_when_it_has_no_action_tool() -> None:
+    # Live, Dec 31: an anonymous «Bloquea mi tarjeta…» was told to press a confirm button that only
+    # a signed-in caller gets. With no tool offered, it should ask the customer to sign in and give
+    # the source's own steps instead.
+    message = user_message("Hola, bloquea mi tarjeta terminada en 0280", [BLOCK_SOURCE])
+    answer = "".join(run(collect(gemini().stream(SYSTEM_PROMPT, message)))).lower()
+
+    assert no_button(answer)
+    assert "sesión" in answer  # asked to sign in
+    assert gives_source_steps(answer)  # and given the source's steps meanwhile
+
+
+@pytest.mark.integration
+def test_gemini_calls_the_action_tool_again_instead_of_describing_a_button() -> None:
+    # Live, Dec 31: signed in, after one block in the conversation, a second «Bloquea mi tarjeta…»
+    # got «el botón que aparecerá a continuación» with no tool call, so no button came. Asking
+    # again must call the tool, which is what shows the button (or says it's already blocked).
+    message = user_message("Bloquea mi tarjeta terminada en 0280", [BLOCK_SOURCE])
+    _, request = run(
+        until_tools(
+            gemini().stream(SYSTEM_PROMPT, message, history=BLOCKED_BEFORE, tools=[BLOCK_CARD])
+        )
+    )
+
+    assert [call.name for call in request.calls] == ["block_card"]
+    assert request.calls[0].arguments.get("last4") == "0280"
+
+
+@pytest.mark.integration
+def test_gemini_says_unblocking_is_not_possible_here() -> None:
+    # Live, Dec 31: «unblock my card 0280» got a block's wording. There is no unblock tool by
+    # design, so the answer should say so and give the source's steps, not propose a block.
+    message = user_message("Desbloquea mi tarjeta terminada en 0280", [BLOCK_SOURCE])
+    chunks = run(
+        collect(gemini().stream(SYSTEM_PROMPT, message, history=BLOCKED_BEFORE, tools=[BLOCK_CARD]))
+    )
+    answer = "".join(chunks).lower()
+
+    assert no_button(answer)
+    assert gives_source_steps(answer)
 
 
 @pytest.mark.integration
