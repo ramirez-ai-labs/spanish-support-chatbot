@@ -8,6 +8,20 @@ one confirmed dead.
 
 ## M5 · Hardening
 
+**The bot told a signed-out visitor to press a button that wasn't there** ([#186])
+- **What:** recording the block-card demo while still signed out, «Bloquea mi tarjeta terminada en
+  0280» got «confirma la acción utilizando el botón correspondiente», in El Salvador and again in
+  the US. No button appeared: an anonymous caller is offered no tools, so nothing was proposed and
+  nothing could be blocked.
+- **Why:** the system prompt said to use the action tool «si la tienes: el cliente lo confirmará
+  con un botón», with no line for when it doesn't. The card-status line already had one («pídele
+  que inicie sesión»). The model filled the gap with the button.
+- **Fix:** one sentence: without the tool, mention no button, ask the customer to sign in, and give
+  the sources' own steps meanwhile, so a lost card still gets the app and phone steps. A live
+  contract test (`-m integration`) sends that request with no tools and checks the answer.
+- **Rule:** every capability the prompt describes has a line for the caller who doesn't have it.
+  The tier decides the tools; the prompt must not promise what the tier withholds.
+
 **One busy moment at Gemini ended an answer, and the page left the visitor stuck** ([#181])
 - **What:** a question on the live page got «El asistente no está disponible ahora». The trace's log
   line was `llm_error type=ServerError code=503`, the only model error in 30 days. Asking again a
@@ -293,3 +307,4 @@ one confirmed dead.
 [#155]: https://github.com/ramirez-ai-labs/spanish-support-chatbot/pull/155
 [#156]: https://github.com/ramirez-ai-labs/spanish-support-chatbot/pull/156
 [#181]: https://github.com/ramirez-ai-labs/spanish-support-chatbot/pull/181
+[#186]: https://github.com/ramirez-ai-labs/spanish-support-chatbot/pull/186

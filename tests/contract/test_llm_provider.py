@@ -14,8 +14,9 @@ import pytest
 
 from adapters.shared.gemini import DEFAULT_MODEL, GeminiLLM
 from adapters.shared.mock_llm import MOCK_BLOCK, MockLLM
-from core.chat import SYSTEM_PROMPT
+from core.chat import SYSTEM_PROMPT, user_message
 from core.ports import LLMProvider
+from core.retrieval import RetrievedChunk
 from core.safety import ContentBlocked
 from core.sessions import Turn
 from core.tools import ToolCall, ToolRequest, ToolSpec, ToolStep
@@ -110,6 +111,31 @@ def test_takes_earlier_turns_as_history(llm: LLMProvider) -> None:
 
     assert "".join(chunks).strip()
     assert with_history.input_tokens > alone.input_tokens  # the earlier turn was sent
+
+
+@pytest.mark.integration
+def test_gemini_promises_no_button_when_it_has_no_action_tool() -> None:
+    # Live, Dec 31: an anonymous «Bloquea mi tarjeta…» was told to press a confirm button that only
+    # a signed-in caller gets. With no tool offered, it should ask the customer to sign in and give
+    # the source's own steps instead.
+    source = RetrievedChunk(
+        doc_id="us-bloqueo-tarjeta",
+        market="US",
+        title="Bloquear tu tarjeta de débito si se pierde o te la roban (Estados Unidos)",
+        heading_path=("Bloqueo inmediato",),
+        content=(
+            'En la app, entra a Tarjetas y elige "Bloquear tarjeta". El bloqueo es inmediato y '
+            "puedes desbloquearla si la encuentras. También puedes pedirlo en este chat o llamando "
+            "al número que aparece en el reverso de tu tarjeta y en la app."
+        ),
+        score=0.9,
+    )
+    message = user_message("Hola, bloquea mi tarjeta terminada en 0280", [source])
+    answer = "".join(run(collect(gemini().stream(SYSTEM_PROMPT, message)))).lower()
+
+    assert "botón" not in answer and "boton" not in answer
+    assert "sesión" in answer  # asked to sign in
+    assert "app" in answer or "reverso" in answer  # and given the source's steps meanwhile
 
 
 @pytest.mark.integration
