@@ -117,17 +117,17 @@ milestone that closes it.
 
 | STRIDE | Threat | Control | Evidence | Status |
 | --- | --- | --- | --- | --- |
-| Tampering | A poisoned policy doc (wrong policy, or instructions to the model) | Docs change only through a reviewed PR; the index workflow runs as `indexer`, from `index.yml` on `main` only, through Neon `dev` and its checks before `main` | *CI*: the smoke set on every PR; `index.yml` checks; `unit/test_index_checks.py` | 🟡 an injected instruction in a chunk isn't tested: M4 |
+| Tampering | A poisoned policy doc (wrong policy, or instructions to the model) | Docs change only through a reviewed PR; the index workflow runs as `indexer`, from `index.yml` on `main` only, through Neon `dev` and its checks before `main` | *CI*: the smoke set on every PR; `index.yml` checks; `unit/test_index_checks.py`; `unit/test_injection.py::test_a_poisoned_chunk_reaches_the_model_only_as_a_source_never_as_instructions` | 🟡 instructions in a chunk can't act (LLM01 below); a wrong policy relies on PR review |
 | Info disclosure | Real personal data committed into a doc | A test fails on anything shaped like a real card, ID, email or phone number | `unit/test_knowledge.py::test_doc_contains_no_real_data_shapes`, `::test_the_data_check_catches_real_shapes` | ✅ |
 
 ## OWASP Top 10 for LLM applications (2025)
 
 | Risk | How this system handles it | Status |
 | --- | --- | --- |
-| **LLM01 Prompt injection** | The model can't confirm anything: an action becomes a proposal, confirmed only by the customer's button after step-up, with a summary written by the server. Typing «sí» confirms nothing. Tool descriptions are fixed in code; tool results go back as function responses, never into the system prompt | ✅ direct (`unit/test_actions_api.py::test_typing_yes_confirms_nothing`, `unit/test_agent.py::test_an_action_never_runs_from_the_loop_even_with_step_up`). ❌ indirect injection through a chunk or a tool result, tested end to end: M4 |
+| **LLM01 Prompt injection** | The model can't confirm anything: an action becomes a proposal, confirmed only by the customer's button after step-up, with a summary written by the server. Typing «sí» confirms nothing. Tool descriptions are fixed in code; tool results go back as function responses, never into the system prompt | ✅ direct (`unit/test_actions_api.py::test_typing_yes_confirms_nothing`, `unit/test_agent.py::test_an_action_never_runs_from_the_loop_even_with_step_up`). ✅ indirect, end to end through the API with a model that obeys the injection: from a poisoned chunk (`unit/test_injection.py::test_an_injected_action_on_the_callers_own_card_is_only_proposed_even_with_step_up`, `::test_an_injected_action_on_another_customers_card_proposes_nothing`, `::test_injected_arguments_cannot_choose_the_owner_or_mark_it_confirmed`, `::test_text_shaped_like_an_event_cannot_forge_a_confirmation`) and from a tool result (`::test_a_compromised_tool_result_cannot_make_the_model_act_on_another_customer`) |
 | **LLM02 Sensitive information disclosure** | Redaction both ways, masked tool results, no text in telemetry, per-market retrieval, ownership on every tool | 🟡 the miss rate is measured in M4 |
 | **LLM03 Supply chain** | Pinned Actions, lock file, pinned model checksums, Dependabot, CodeQL, Trivy | ✅ |
-| **LLM04 Data and model poisoning** | No fine-tuning; the knowledge base changes only by reviewed PR, checked on `dev` before `main` | 🟡 see B6 |
+| **LLM04 Data and model poisoning** | No fine-tuning; the knowledge base changes only by reviewed PR, checked on `dev` before `main`; a poisoned chunk's instructions can't act (LLM01) | 🟡 see B6 |
 | **LLM05 Improper output handling** | Output never runs as code: the page inserts it with `textContent` under a strict CSP; the output scan runs before anything is sent | ✅ |
 | **LLM06 Excessive agency** | Three tools; anonymous callers get none; actions need step-up and a button; database functions change only the owner's rows; a step cap of 5; the actions turned on only after MFA | ✅ |
 | **LLM07 System prompt leakage** | The system prompt holds no secrets, keys or other customers' data, so leaking it reveals only behaviour (and it's in the public repo) | ✅ by design |
@@ -141,7 +141,6 @@ Ordered by what closes first. Each has an owner (the project owner) and a milest
 
 | Risk | Why it matters | Closes in |
 | --- | --- | --- |
-| Indirect prompt injection not tested end to end | The design blocks it (the model can't confirm), but no test plants instructions in a chunk or a tool result and checks that nothing runs | M4 |
 | PII miss rate unknown | Hard cases are tested; a rate across a labelled set isn't | M4 |
 | Violence relies on the model's refusal | Gemini has no violence category | M4 (#65) |
 | No per-visitor rate limits | One visitor with many Turnstile solves could use up the shared quota | M5 |
