@@ -29,8 +29,7 @@ answer. M4, the eval gate in CI, is next. M3 added:
   in a staff queue
 - action tools (`block_card`, `open_ticket`) the model can only propose: the customer confirms
   with a button after step-up (a sign-in in the last 5 minutes), and every step is an
-  append-only audit row. Built and tested; they turn on in M4, once MFA is on every account
-  that can approve a deploy (#36)
+  append-only audit row. Live since MFA went on every account that can approve a deploy (#36)
 
 Try it at https://spanish-support-chatbot.pages.dev:
 - **Behind the page:** the chat page on Cloudflare Pages calls the API on Cloud Run.

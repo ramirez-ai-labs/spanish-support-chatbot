@@ -1,6 +1,6 @@
 # Threat model
 
-Dec 30, 2026 · @Victor Ramirez · Status: living document, as of `v0.3.0`
+Dec 30, 2026 · @Victor Ramirez · Status: living document, as of `v0.3.0` with MFA on and the action tools live
 
 This document lists the threats this system is designed against, the control for each, and the
 test or check that proves the control works. The design doc says how the system works
@@ -111,7 +111,7 @@ milestone that closes it.
 | Tampering | A compromised Action or dependency | Actions pinned by SHA; `uv.lock`; Dependabot; CodeQL; Trivy on the image and on Terraform; the e5 files pinned by revision and checksum, and a download that doesn't match is never kept | *CI*: `codeql`, `image`, `tf-scan`; `unit/test_e5_pins.py` | ✅ |
 | Info disclosure | Secrets in the repo, logs or Terraform state | Secret scanning with push protection; values never created through Terraform; Actions **secrets** only (masked); plans publish only counts; the plan account can't read the stack holding provider-stored secrets | *CI*: `tf-plan`'s state check (the plan account must be refused); GitHub secret scanning | ✅ |
 | Elevation | The apply account grants itself more | It may grant only a fixed list of runtime roles | *CI*: `iam-grant-test` tries the forbidden grants | ✅ |
-| Elevation | Takeover of the owner's account | The `prod` approval is only as strong as the owner's login | — | ❌ MFA (#36): M4, first |
+| Elevation | Takeover of the owner's account | MFA on GitHub (an authenticator app, no SMS; the org requires 2FA), Google, Cloudflare and Neon, so the `prod` approval needs a second factor | #36; the org's `two_factor_requirement_enabled` | 🟡 GitHub checked through the API; the other three reported by the owner |
 
 ### B6 · Repo → knowledge base
 
@@ -129,7 +129,7 @@ milestone that closes it.
 | **LLM03 Supply chain** | Pinned Actions, lock file, pinned model checksums, Dependabot, CodeQL, Trivy | ✅ |
 | **LLM04 Data and model poisoning** | No fine-tuning; the knowledge base changes only by reviewed PR, checked on `dev` before `main` | 🟡 see B6 |
 | **LLM05 Improper output handling** | Output never runs as code: the page inserts it with `textContent` under a strict CSP; the output scan runs before anything is sent | ✅ |
-| **LLM06 Excessive agency** | Three tools; anonymous callers get none; actions need step-up and a button; database functions change only the owner's rows; a step cap of 5; the actions stay off until MFA | ✅ |
+| **LLM06 Excessive agency** | Three tools; anonymous callers get none; actions need step-up and a button; database functions change only the owner's rows; a step cap of 5; the actions turned on only after MFA | ✅ |
 | **LLM07 System prompt leakage** | The system prompt holds no secrets, keys or other customers' data, so leaking it reveals only behaviour (and it's in the public repo) | ✅ by design |
 | **LLM08 Vector and embedding weaknesses** | Every query filters by market; the app role only reads `chunks`; queries are embedded from redacted text | ✅ |
 | **LLM09 Misinformation** | Answers come from the market's policy chunks with sources shown; "I don't know" plus a person when sources are missing | ❌ groundedness measured and gated: M4 |
@@ -141,7 +141,6 @@ Ordered by what closes first. Each has an owner (the project owner) and a milest
 
 | Risk | Why it matters | Closes in |
 | --- | --- | --- |
-| No MFA on the owner's accounts | One stolen login could approve a deploy; it also keeps the action tools off | M4, first (#36) |
 | Indirect prompt injection not tested end to end | The design blocks it (the model can't confirm), but no test plants instructions in a chunk or a tool result and checks that nothing runs | M4 |
 | PII miss rate unknown | Hard cases are tested; a rate across a labelled set isn't | M4 |
 | Violence relies on the model's refusal | Gemini has no violence category | M4 (#65) |

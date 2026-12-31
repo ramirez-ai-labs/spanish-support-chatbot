@@ -85,10 +85,10 @@ The per-cloud mapping of every layer is in the [roadmap](roadmap.md#architecture
 ### 3.1 Live system today
 
 Only what is deployed and running, as of `v0.3.0`: redaction of the message and
-of the answer, conversation sessions in Firestore, the agent loop with the read-only
-`check_card_status` tool for signed-in callers, and human handoff to a staff queue in Firestore.
-The action tools (`block_card`, `open_ticket`) are built and tested, with step-up and the audit
-log; they're turned on in M4, once MFA is on every account that can approve a deploy (#36).
+of the answer, conversation sessions in Firestore, the agent loop with `check_card_status` for
+signed-in callers, and human handoff to a staff queue in Firestore. The action tools
+(`block_card`, `open_ticket`) are live too, with step-up at the button and the audit log, since
+MFA went on every account that can approve a deploy (#36).
 
 ```mermaid
 flowchart LR
@@ -308,7 +308,7 @@ down by stage.
 | 4 | Session | Loaded from Firestore while the NER runs, then it numbers the placeholders, so a value keeps its `<TYPE_n>` on every turn. Only its owner's `sub` may use it, and only for its market: anyone else, including the same visitor after signing in or out, starts a new conversation, and so does a change of market. The model gets the last 6 turns as its own user and model messages, never pasted into the question. A completed answer is saved as the next turn, version-checked; a blocked, failed or abandoned one isn't. If the store can't be reached the answer goes on without history ([ADR 0008](adr/0008-guardrails-tools-access.md)) | M3 (live) |
 | 5 | Retrieval | multilingual-e5-small, in the container, embeds the question (`query:` prefix), and for a short follow-up also the previous question with it; Neon returns the top 4 chunks for each, **always filtered by market**, with HNSW iterative scans so the filter can't leave too few ([ADR 0007](adr/0007-rag-design.md)) | M2 (live) |
 | 6 | Model | One streamed Gemini call; stable system prompt prefix for caching; thinking at minimal. A 503 or 429 is retried once after 1 s, only before anything reached the visitor, so no text is shown twice; logged as `llm_retry` with the code only, and as `llm.retry_code` on the span. If it fails again the page offers «Reintentar», which sends the same question, since a failed answer is never saved | M0 (live), retry M5 |
-| 7 | Tools | Only if the model asks, and only tools offered to this caller's tier: anonymous callers get none. The core runs them (the SDK's automatic function calling is off), through the `ToolProvider`, which checks the tier again and never confirms an action. `check_card_status` reads `bank.cards` by the verified `sub` only, as the read-only `app_gcp` role, and returns the last 4 digits, kind, status and expiry. Results go back as function responses, scanned like the answer; a call that doesn't run gets an error code (`unknown_tool`, `card_not_found`, `tool_unavailable`). One `chat.tool` span per call, with its name and outcome, never its arguments ([ADR 0008](adr/0008-guardrails-tools-access.md)) | M3 (live, read-only) |
+| 7 | Tools | Only if the model asks, and only tools offered to this caller's tier: anonymous callers get none. The core runs them (the SDK's automatic function calling is off), through the `ToolProvider`, which checks the tier again and never confirms an action. `check_card_status` reads `bank.cards` by the verified `sub` only, as the read-only `app_gcp` role, and returns the last 4 digits, kind, status and expiry. Results go back as function responses, scanned like the answer; a call that doesn't run gets an error code (`unknown_tool`, `card_not_found`, `tool_unavailable`). One `chat.tool` span per call, with its name and outcome, never its arguments ([ADR 0008](adr/0008-guardrails-tools-access.md)) | M3 (live) |
 | 8 | Output check | The model's output is scanned for PII as it streams (step 3) | M3 (live) |
 | 9 | Usage | Tokens, model, `purpose`, `prompt_parts` and latency written async to `llm_usage` | M1 |
 

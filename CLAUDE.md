@@ -17,10 +17,10 @@ observability, cost, and scale tradeoffs — so design decisions and their *why*
 ## Current status
 
 M3 shipped as `v0.3.0` (M2 as `v0.2.0`, M1 as `v0.1.0`, M0 as `v0.0.1`; `v0.1.1` added
-email-link sign-in and GitHub settings as code). M4 (eval gate) is next, and it starts with MFA
-(#36): the action tools (`block_card`, `open_ticket`) are built and tested, with step-up and the
-audit log, but stay off (`action_tools = false`) until MFA is on every account that can approve a
-deploy. Live today:
+email-link sign-in and GitHub settings as code). M4 (eval and security gate) is in progress: MFA
+(#36) is done, so the action tools (`block_card`, `open_ticket`) are on, with step-up at the button
+and the audit log; the threat model and SECURITY.md are in. The injection tests and the eval gate
+are next. Live today:
 
 - the chat page on Cloudflare Pages (a fresh Turnstile token per send, browser-started traces)
   calling the API on Cloud Run
