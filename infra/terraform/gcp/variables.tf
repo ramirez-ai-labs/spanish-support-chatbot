@@ -22,7 +22,9 @@ variable "labels" {
 }
 
 variable "action_tools" {
-  description = "Turns on block_card and open_ticket (ADR 0008). Only after MFA is on every account that can approve a deploy (#36), migration 0006 is applied, and audit_writer's password is in neon-api-urls."
+  # On since Dec 30, 2026: MFA on every account that can approve a deploy (#36, closed), migration
+  # 0006 applied on Neon main, and audit_writer in neon-api-urls (all checked before this change).
+  description = "Turns on block_card and open_ticket (ADR 0008). Needs MFA on every account that can approve a deploy (#36), migration 0006 applied, and audit_writer's password in neon-api-urls."
   type        = bool
-  default     = false
+  default     = true
 }
